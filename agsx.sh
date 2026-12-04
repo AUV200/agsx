@@ -251,6 +251,32 @@ state_get() {
   grep "^$1=" "$STATE_FILE" | tail -n1 | cut -d'"' -f2
 }
 
+# 端口沿用（学勇哥原版）：协议已启用但没给数字端口时，先查上次保存的 vars.conf，
+# 有旧端口就沿用，保证重跑时端口不变（固定隧道的本地端口尤其不能变）；
+# 只有第一次安装（无旧记录）才在 resolve_ports 里随机。用户显式给了数字则以数字为准。
+inherit_saved_ports() {
+  [ -f "$VARS_FILE" ] || return 0
+  local v sv
+  for v in $PROTO_VARS; do
+    if var_set "$v"; then
+      case "${!v}" in
+        ''|*[!0-9]*)
+          sv=$(grep "^$v=" "$VARS_FILE" 2>/dev/null | tail -n1 | cut -d'"' -f2)
+          case "$sv" in ''|*[!0-9]*) : ;; *) printf -v "$v" '%s' "$sv" ;; esac
+          ;;
+      esac
+    fi
+  done
+  if var_set sub; then
+    case "${subpt:-}" in
+      ''|*[!0-9]*)
+        sv=$(grep "^subpt=" "$VARS_FILE" 2>/dev/null | tail -n1 | cut -d'"' -f2)
+        case "$sv" in ''|*[!0-9]*) : ;; *) subpt="$sv" ;; esac
+        ;;
+    esac
+  fi
+}
+
 # 解析每个已启用协议的端口：变量有数字就用数字，空就随机；结果写回同名变量
 resolve_ports() {
   local v val
@@ -1551,6 +1577,7 @@ err "一个协议都没选：在命令前面加上协议变量，例如 vlpt=\"\
 exit 1
 fi
 
+inherit_saved_ports
 resolve_ports
 
 # UUID：变量指定 > 沿用上次 > 随机生成
