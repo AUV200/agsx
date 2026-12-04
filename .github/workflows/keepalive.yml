@@ -1,0 +1,44 @@
+# ============================================================
+# keepalive.yml —— 定时保活（防免费平台休眠）
+#
+# 干嘛的：
+#   每周自动去访问一次你填的网址，让部署在免费平台上的服务
+#   别因为长期没人访问被平台休眠/回收。也可以随时手动跑。
+#
+# 怎么用：
+#   每周一早上自动跑一次；也能在 Actions → keepalive 里
+#   点 Run workflow 手动跑。
+#
+# 用之前要先填一个变量（不是密码，所以填在 Variables 里）：
+#   仓库 Settings → Secrets and variables → Actions
+#   → 切到 Variables 页 → New repository variable：
+#   KEEPALIVE_URL —— 你要保活的服务网址
+#                    （如 https://你的应用地址）
+#   没填这个变量的话，工作流会自动跳过、只留一句提示，
+#   不会报错。
+# ============================================================
+
+name: keepalive
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 每周一 UTC 01:00（北京时间周一 09:00）跑一次
+    - cron: "0 1 * * 1"
+
+jobs:
+  ping:
+    name: 访问保活网址
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping KEEPALIVE_URL
+        env:
+          KEEPALIVE_URL: ${{ vars.KEEPALIVE_URL }}
+        run: |
+          if [ -z "$KEEPALIVE_URL" ]; then
+            echo "还没填 KEEPALIVE_URL 变量，跳过保活。"
+            echo "去仓库 Settings → Secrets and variables → Actions → Variables 里填上你的服务网址，下次就会自动保活了。"
+            exit 0
+          fi
+          echo "正在访问：$KEEPALIVE_URL"
+          curl -fsSL -m 60 -o /dev/null -w "返回状态码：%{http_code}\n" "$KEEPALIVE_URL" || echo "这次访问没成功，检查一下网址对不对、服务是不是还活着。"
