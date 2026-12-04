@@ -1521,17 +1521,15 @@ echo "════════════════════════�
 do_install() {
 need_root
 detect_env quiet
-echo "════════════════════════════════════════════════"
 printf '\033[33m%s\033[0m\n' ' █████╗ ██╗   ██╗██╗   ██╗'
 printf '\033[33m%s\033[0m\n' '██╔══██╗██║   ██║██║   ██║'
 printf '\033[33m%s\033[0m\n' '███████║██║   ██║██║   ██║'
 printf '\033[33m%s\033[0m\n' '██╔══██║██║   ██║╚██╗ ██╔╝'
 printf '\033[33m%s\033[0m\n' '██║  ██║╚██████╔╝ ╚████╔╝'
 printf '\033[33m%s\033[0m\n' '╚═╝  ╚═╝ ╚═════╝   ╚═══╝'
-echo "一键脚本 · Sing-box + Xray 双内核"
-echo "Github项目：github.com/AUV200/agsx"
-echo "当前版本：$SCRIPT_VERSION"
-echo "════════════════════════════════════════════════"
+echo "> 一键脚本 · Sing-box + Xray 双内核"
+echo "> 当前版本：$SCRIPT_VERSION"
+echo "> Github项目：github.com/AUV200/agsx"
 info "执行必要的脚本依赖中，请稍等……"
 install_deps
 echo ""
