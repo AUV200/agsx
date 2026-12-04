@@ -1,0 +1,49 @@
+# ============================================================
+# deploy-worker.yml —— 一键部署到 Cloudflare Workers
+#
+# 干嘛的：
+#   把本仓库根目录的 _worker.js 部署成一个 Cloudflare Worker
+#   （名字叫 agsx），部署完就能用 CF 的边缘节点当节点入口。
+#
+# 怎么用：
+#   在 GitHub 仓库页面点 Actions → deploy-worker → Run workflow，
+#   手动点一下才跑，不会自动触发。
+#
+# 用之前要先填的 Secrets（仓库 Settings → Secrets and variables
+# → Actions → New repository secret，逐个新建下面两个）：
+#   CF_ACCOUNT_ID  —— Cloudflare 账号 ID
+#                     （在 CF 后台任意域名页面右侧栏能看到）
+#   CF_API_TOKEN   —— Cloudflare API 令牌
+#                     （CF 后台 → My Profile → API Tokens →
+#                      创建一个带 Workers 编辑权限的令牌）
+#
+# 注意：这两个值是钥匙，只填在 GitHub Secrets 里，
+#       千万不要写进代码或任何文件提交上来。
+# ============================================================
+
+name: deploy-worker
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: 部署 _worker.js 到 Cloudflare Workers
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取仓库代码
+        uses: actions/checkout@v4
+
+      - name: 检查 _worker.js 是否存在
+        run: |
+          if [ ! -f "_worker.js" ]; then
+            echo "仓库根目录没有 _worker.js，先把文件传上来再跑这个工作流。"
+            exit 1
+          fi
+
+      - name: 用 wrangler 部署 Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CF_API_TOKEN }}
+          accountId: ${{ secrets.CF_ACCOUNT_ID }}
+          command: deploy _worker.js --name agsx --compatibility-date 2024-11-01
