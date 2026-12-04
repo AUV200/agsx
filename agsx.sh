@@ -41,7 +41,7 @@ ARGO_PROTOS="vwpt vxpt vmpt"
 # 协议显示名与一句话说明（list 输出用）
 proto_name() {
   case "$1" in
-    vlpt) echo "Vless-tcp-reality-enc" ;;
+    vlpt) echo "Vless-tcp-reality-vision" ;;
     vwpt) echo "Vless-ws-enc" ;;
     vipt) echo "Vless-tcp-vision-tls" ;;
     wtpt) echo "Vless-ws-tls" ;;
@@ -478,6 +478,7 @@ prepare_tls_cert() {
       state_set TLS_KEY "$base.key"
       state_set TLS_DOMAIN "$domain"
       state_set TLS_SELF "0"
+      state_set CERT_PIN ""
       info "TLS 证书：已使用 $domain 的真证书"
       return
     fi
@@ -487,6 +488,12 @@ prepare_tls_cert() {
   state_set TLS_KEY "$CERT_DIR/shared.key"
   state_set TLS_DOMAIN "${domain:-www.live.com}"
   state_set TLS_SELF "1"
+  # 证书指纹（SHA256/DER 十六进制）：写进 Hy2 / XHTTP-TLS 链接做证书钉扎校验（学勇哥原版）
+  local pin=""
+  if [ -f "$CERT_DIR/shared.crt" ] && command -v openssl >/dev/null 2>&1; then
+    pin=$(openssl x509 -in "$CERT_DIR/shared.crt" -outform DER 2>/dev/null | sha256sum | awk '{print $1}')
+  fi
+  state_set CERT_PIN "$pin"
 }
 
 # REALITY 密钥对（Xray）：生成一次并保存，rep 时复用（链接保持稳定）
@@ -623,7 +630,7 @@ EOF
       "protocol": "vless",
       "settings": {
         "clients": [ { "id": "$uuid_all", "flow": "xtls-rprx-vision" } ],
-        "decryption": "$dec"
+        "decryption": "none"
       },
       "streamSettings": {
         "network": "tcp",
@@ -1327,7 +1334,7 @@ echo "vmess://$(printf '%s' "$j" | base64 -w0)"
 
 # 为单个协议生成直连分享链接（每个被选中的协议都必须有一条）
 build_link_for() {
-local v="$1" addr uuid_all reym_v tag enc pub sid tlsd self self_tls hop
+local v="$1" addr uuid_all reym_v tag enc pub sid tlsd self self_tls hop pin x_pin
 addr=$(server_addr)
 uuid_all=$(state_get UUID_ALL)
 reym_v="${reym:-www.lovelive-anime.jp}"
@@ -1337,12 +1344,15 @@ pub=$(state_get REALITY_PUB)
 sid=$(state_get REALITY_SID)
 tlsd=$(state_get TLS_DOMAIN)
 self=$(state_get TLS_SELF)
+pin=$(state_get CERT_PIN)
 self_tls=""
 if [ "$self" = "1" ]; then self_tls="&allowInsecure=1"; fi
+x_pin="$self_tls"
+if [ "$self" = "1" ] && [ -n "$pin" ]; then x_pin="&insecure=0&allowInsecure=0&hpkp=$pin&pcs=$pin"; fi
 
 case "$v" in
 vlpt)
-echo "vless://$uuid_all@$addr:$vlpt?encryption=$enc&flow=xtls-rprx-vision&security=reality&sni=$reym_v&fp=chrome&pbk=$pub&sid=$sid&type=tcp&spx=%2F#$tag";;
+echo "vless://$uuid_all@$addr:$vlpt?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$reym_v&fp=chrome&pbk=$pub&sid=$sid&type=tcp&headerType=none#$tag";;
 vwpt)
 echo "vless://$uuid_all@$addr:$vwpt?encryption=$enc&flow=xtls-rprx-vision&type=ws&path=$(ppath vw)#$tag";;
 vipt)
@@ -1358,9 +1368,9 @@ echo "vless://$uuid_all@$addr:$xhpt?encryption=$enc&flow=xtls-rprx-vision&securi
 vxpt)
 echo "vless://$uuid_all@$addr:$vxpt?encryption=$enc&flow=xtls-rprx-vision&type=xhttp&path=$(ppath vx)&mode=auto#$tag";;
 xupt)
-echo "vless://$uuid_all@$addr:$xupt?security=tls&sni=$tlsd&type=xhttp&path=$(ppath xu)&mode=auto$self_tls#$tag";;
+echo "vless://$uuid_all@$addr:$xupt?security=tls&sni=$tlsd&type=xhttp&path=$(ppath xu)&mode=auto$x_pin#$tag";;
 xcpt)
-echo "vless://$uuid_all@$addr:$xcpt?security=tls&sni=$tlsd&type=xhttp&path=$(ppath xc)&mode=auto$self_tls#$tag";;
+echo "vless://$uuid_all@$addr:$xcpt?security=tls&sni=$tlsd&type=xhttp&path=$(ppath xc)&mode=auto$x_pin#$tag";;
 vmpt)
 if [ -n "${cfip:-}" ]; then
 vmess_link "$(node_tag vmpt)" "$(echo $cfip | awk '{print $1}')" "443" "$uuid_all" "${cdnym:-}" "/$(ppath vm)" "tls" "${cdnym:-}"
@@ -1370,7 +1380,9 @@ fi;;
 hypt)
 hop=""
 if [ -n "$(state_get HY2_HOP)" ]; then hop="&mport=$(state_get HY2_HOP)"; fi
-if [ "$self" = "1" ]; then
+if [ "$self" = "1" ] && [ -n "$pin" ]; then
+echo "hysteria2://$uuid_all@$addr:$hypt?security=tls&alpn=h3&insecure=0&allowInsecure=0&sni=$tlsd&pinSHA256=$pin$hop#$tag"
+elif [ "$self" = "1" ]; then
 echo "hysteria2://$uuid_all@$addr:$hypt?alpn=h3&insecure=1&sni=$tlsd$hop#$tag"
 else
 echo "hysteria2://$uuid_all@$addr:$hypt?alpn=h3&sni=$tlsd$hop#$tag"
@@ -1404,26 +1416,47 @@ if [ -n "$w2" ]; then echo "$w2"; else echo "www.visa.com"; fi
 fi
 }
 
+# 隧道节点的完整名（学勇哥全名格式：协议-传输-tls-argo-enc-vision-主机名，挂在链接 # 后面）
+argo_tag() { # $1=协议变量名 $2=443|80
+local pre="${name:+${name}-}" host
+host=$(hostname 2>/dev/null)
+case "$1" in
+vwpt) [ "$2" = "443" ] && echo "${pre}Vless-ws-tls-argo-enc-vision-$host" || echo "${pre}Vless-ws-argo-enc-vision-$host" ;;
+vxpt) [ "$2" = "443" ] && echo "${pre}Vless-xhttp-tls-argo-enc-vision-$host" || echo "${pre}Vless-xhttp-argo-enc-vision-$host" ;;
+vmpt) [ "$2" = "443" ] && echo "${pre}Vmess-ws-tls-argo-$host" || echo "${pre}Vmess-ws-argo-$host" ;;
+esac
+}
+
+# 隧道段标题行里用的完整协议名（带 vision 的补上 vision）
+argo_title() { # $1=协议变量名
+case "$1" in
+vwpt) echo "Vless-ws-enc-vision" ;;
+vxpt) echo "Vless-xhttp-enc-vision" ;;
+*) proto_name "$1" ;;
+esac
+}
+
 # 某个协议的隧道两条链接（443 带 TLS / 80 明文；地址=优选入口，隧道域名只进 sni/host）
 argo_links_for() { # $1=协议变量名
-local v="$1" domain uuid_all tag enc e443 e80
+local v="$1" domain uuid_all tag443 tag80 enc e443 e80
 domain=$(state_get ARGO_DOMAIN)
 if [ -z "$domain" ]; then return 0; fi
 uuid_all=$(state_get UUID_ALL)
-tag=$(node_tag "$v")
+tag443=$(argo_tag "$v" 443)
+tag80=$(argo_tag "$v" 80)
 enc=$(state_get ENC_ENC)
 e443=$(argo_entry 443)
 e80=$(argo_entry 80)
 case "$v" in
 vwpt)
-echo "vless://$uuid_all@$e443:443?encryption=$enc&flow=xtls-rprx-vision&type=ws&host=$domain&path=$(ppath vw)&security=tls&sni=$domain&fp=chrome#$tag"
-echo "vless://$uuid_all@$e80:80?encryption=$enc&flow=xtls-rprx-vision&type=ws&host=$domain&path=$(ppath vw)&security=none#$tag";;
+echo "vless://$uuid_all@$e443:443?encryption=$enc&flow=xtls-rprx-vision&type=ws&host=$domain&path=$(ppath vw)&security=tls&sni=$domain&fp=chrome#$tag443"
+echo "vless://$uuid_all@$e80:80?encryption=$enc&flow=xtls-rprx-vision&type=ws&host=$domain&path=$(ppath vw)&security=none#$tag80";;
 vxpt)
-echo "vless://$uuid_all@$e443:443?encryption=$enc&flow=xtls-rprx-vision&type=xhttp&host=$domain&path=$(ppath vx)&mode=auto&security=tls&sni=$domain&fp=chrome#$tag"
-echo "vless://$uuid_all@$e80:80?encryption=$enc&flow=xtls-rprx-vision&type=xhttp&host=$domain&path=$(ppath vx)&mode=auto&security=none#$tag";;
+echo "vless://$uuid_all@$e443:443?encryption=$enc&flow=xtls-rprx-vision&type=xhttp&host=$domain&path=$(ppath vx)&mode=auto&security=tls&sni=$domain&fp=chrome#$tag443"
+echo "vless://$uuid_all@$e80:80?encryption=$enc&flow=xtls-rprx-vision&type=xhttp&host=$domain&path=$(ppath vx)&mode=auto&security=none#$tag80";;
 vmpt)
-vmess_link "$tag" "$e443" "443" "$uuid_all" "$domain" "/$(ppath vm)" "tls" "$domain"
-vmess_link "$tag" "$e80" "80" "$uuid_all" "$domain" "/$(ppath vm)" "" "";;
+vmess_link "$tag443" "$e443" "443" "$uuid_all" "$domain" "/$(ppath vm)" "tls" "$domain"
+vmess_link "$tag80" "$e80" "80" "$uuid_all" "$domain" "/$(ppath vm)" "" "";;
 esac
 }
 
@@ -1454,11 +1487,11 @@ links=$(argo_links_for "$v")
 if [ -z "$links" ]; then continue; fi
 n=$((n+1))
 echo ""
-echo "$n、$(proto_name "$v")-tls-argo节点：443端口（优选IP与443端口随意更换）"
+echo "$n、$(argo_title "$v")-tls-argo节点：443端口（优选IP与443端口随意更换）"
 echo "$links" | sed -n '1p'
 n=$((n+1))
 echo ""
-echo "$n、$(proto_name "$v")-argo节点：80端口（优选IP与80系端口随意更换）"
+echo "$n、$(argo_title "$v")-argo节点：80端口（优选IP与80系端口随意更换）"
 echo "$links" | sed -n '2p'
 done
 }
