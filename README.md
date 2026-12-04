@@ -1,3 +1,4 @@
+<img width="2736" height="912" alt="dfa3add1-1ef4-471d-8654-54f940de5afe" src="https://github.com/user-attachments/assets/1f21c23f-807c-476e-93d1-3d6bc7a669e4" />
 # AUV一键脚本
 
 一键搭建节点，Sing-box + Xray 双内核。
