@@ -413,14 +413,14 @@ install_shortcut() {
 }
 
 # --------------------------- 证书与密钥生成 ---------------------------------
-# 全机共用一张自签证书（EC，CN=www.bing.com）：Hy2/TUIC/AnyTLS/Naive/XHTTP-TLS 共用
+# 全机共用一张自签证书（EC，CN=www.live.com）：Hy2/TUIC/AnyTLS/Naive/XHTTP-TLS 共用
 make_shared_cert() {
   mkdir -p "$CERT_DIR"
   if [ -f "$CERT_DIR/shared.crt" ] && [ -f "$CERT_DIR/shared.key" ]; then return 0; fi
   openssl ecparam -genkey -name prime256v1 -out "$CERT_DIR/shared.key" >/dev/null 2>&1 \
     || { err "自签证书密钥生成失败"; exit 1; }
   openssl req -new -x509 -days 36500 -key "$CERT_DIR/shared.key" \
-    -out "$CERT_DIR/shared.crt" -subj "/CN=www.bing.com" >/dev/null 2>&1 \
+    -out "$CERT_DIR/shared.crt" -subj "/CN=www.live.com" >/dev/null 2>&1 \
     || { err "自签证书生成失败"; exit 1; }
 }
 
@@ -444,7 +444,7 @@ try_real_cert() {
 #   TLS_CERT / TLS_KEY：证书文件路径；TLS_DOMAIN：链接里的 SNI/域名；TLS_SELF：1=自签
 prepare_tls_cert() {
   local domain base
-  domain="${cdnym:-${agn:-}}"
+  domain="${cdnym:-}" # 只认套CDN域名；固定隧道子域名(agn)只给隧道自己用，不再借给 Hy2 等直连协议当 SNI
   make_shared_cert
   if [ "${alns:-}" = "y" ] || [ "${alns:-}" = "1" ] || [ "${alns:-}" = "yes" ]; then
     if [ -n "$domain" ] && base=$(try_real_cert "$domain"); then
@@ -459,7 +459,7 @@ prepare_tls_cert() {
   fi
   state_set TLS_CERT "$CERT_DIR/shared.crt"
   state_set TLS_KEY "$CERT_DIR/shared.key"
-  state_set TLS_DOMAIN "${domain:-www.bing.com}"
+  state_set TLS_DOMAIN "${domain:-www.live.com}"
   state_set TLS_SELF "1"
 }
 
