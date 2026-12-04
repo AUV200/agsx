@@ -401,9 +401,9 @@ gen_reality_singbox() {
 gen_enc() {
   local v="$1" out dec enc
   out=$("$BIN_DIR/xray" vlessenc 2>/dev/null)
-  # vlessenc 输出里带 "decryption" 与 "encryption" 两行，取引号中的长串
-  dec=$(echo "$out" | grep -i 'decryption' | grep -o '"[^"]*"' | head -n1 | tr -d '"')
-  enc=$(echo "$out" | grep -i 'encryption' | grep -o '"[^"]*"' | head -n1 | tr -d '"')
+  # vlessenc 输出形如 "decryption": "mlkem768..."，必须取该行的 mlkem 长串（取第一个引号串会拿到键名本身）
+  dec=$(echo "$out" | grep -i 'decryption' | grep -o 'mlkem768[^"]*' | head -n1)
+  enc=$(echo "$out" | grep -i 'encryption' | grep -o 'mlkem768[^"]*' | head -n1)
   if [ -z "$dec" ] || [ -z "$enc" ]; then
     # 兜底：取输出中最长的两段 mlkem 串
     dec=$(echo "$out" | grep -o 'mlkem768[^" ]*' | sed -n '1p')
@@ -924,13 +924,13 @@ reym_v="${reym:-apple.com}"
 tag=$(urlenc "$(node_tag "$v")")
 local argo_domain; argo_domain=$(state_get ARGO_DOMAIN)
 local argo_tgt; argo_tgt=$(state_get ARGO_TARGET)
-local self_tls=""; [ "$(state_get TLS_SELF)" = "1"] && self_tls="&allowInsecure=1"
+local self_tls=""; [ "$(state_get TLS_SELF)" = "1" ] && self_tls="&allowInsecure=1"
 
 case "$v" in
 vlpt)
 echo "vless://$uuid_all@$addr:$vlpt?encryption=$(urlenc "$(state_get ENC_ENC_vlpt)")&flow=xtls-rprx-vision&security=reality&sni=$reym_v&fp=chrome&pbk=$(state_get REALITY_PUB)&sid=$(state_get REALITY_SID)&type=tcp&spx=%2F#$tag";;
 vwpt)
-if [ "$argo_tgt" = "vwpt"] && [ -n "$argo_domain" ]; then
+if [ "$argo_tgt" = "vwpt" ] && [ -n "$argo_domain" ]; then
 echo "vless://$uuid_all@$argo_domain:443?encryption=$(urlenc "$(state_get ENC_ENC_vwpt)")&security=tls&sni=$argo_domain&fp=chrome&type=ws&host=$argo_domain&path=$(urlenc "$(state_get PATH_vwpt)")#$tag"
 else
 echo "vless://$uuid_all@$addr:$vwpt?encryption=$(urlenc "$(state_get ENC_ENC_vwpt)")&security=none&type=ws&path=$(urlenc "$(state_get PATH_vwpt)")#$tag"
@@ -946,7 +946,7 @@ fi;;
 xhpt)
 echo "vless://$uuid_all@$addr:$xhpt?encryption=$(urlenc "$(state_get ENC_ENC_xhpt)")&security=reality&sni=$reym_v&fp=chrome&pbk=$(state_get REALITY_PUB)&sid=$(state_get REALITY_SID)&type=xhttp&path=$(urlenc "$(state_get PATH_xhpt)")&mode=auto#$tag";;
 vxpt)
-if [ "$argo_tgt" = "vxpt"] && [ -n "$argo_domain" ]; then
+if [ "$argo_tgt" = "vxpt" ] && [ -n "$argo_domain" ]; then
 echo "vless://$uuid_all@$argo_domain:443?encryption=$(urlenc "$(state_get ENC_ENC_vxpt)")&security=tls&sni=$argo_domain&fp=chrome&type=xhttp&host=$argo_domain&path=$(urlenc "$(state_get PATH_vxpt)")&mode=auto#$tag"
 else
 echo "vless://$uuid_all@$addr:$vxpt?encryption=$(urlenc "$(state_get ENC_ENC_vxpt)")&security=none&type=xhttp&path=$(urlenc "$(state_get PATH_vxpt)")&mode=auto#$tag"
@@ -964,7 +964,7 @@ j="{\"v\":\"2\",\"ps\":\"$(node_tag vmpt)\",\"add\":\"$(echo "$addr" | tr -d '[]
 fi
 echo "vmess://$(echo -n "$j" | base64 -w0)";;
 hypt)
-local hop=""; [ -n "$(state_get HY2_HOP)"] && hop="&mport=$(state_get HY2_HOP)"
+local hop=""; [ -n "$(state_get HY2_HOP)" ] && hop="&mport=$(state_get HY2_HOP)"
 echo "hysteria2://$uuid_all@$addr:$hypt?insecure=1&sni=$(state_get HY2_SNI)$hop#$tag";;
 tupt)
 echo "tuic://$uuid_all:$uuid_all@$addr:$tupt?congestion_control=bbr&alpn=h3&sni=$(state_get TUIC_SNI)&allow_insecure=1#$tag";;
@@ -1007,7 +1007,7 @@ c_green "$(proto_desc "$v")"
 build_link_for "$v"
 fi
 done
-[ "$any" = "0"] && warn "没有已启用的协议"
+[ "$any" = "0" ] && warn "没有已启用的协议"
 if var_set sub; then
 echo ""
 c_green "导进客户端后，更新订阅即可同步最新节点"
@@ -1022,6 +1022,51 @@ echo "================================================================"
 }
 
 # ------------------------------ 主流程 --------------------------------------
+# 服务是否在运行（systemd 看 is-active，无 systemd 看 pid/进程）
+svc_running() { # $1=服务名
+  local name="$1" binpat="$1"
+  [ "$name" = "singbox" ] && binpat="sing-box"
+  [ "$name" = "argo" ] && binpat="cloudflared"
+  if [ "$HAS_SYSTEMD" = "1" ]; then
+    systemctl is-active --quiet "$(svc_name "$name")" 2>/dev/null && return 0
+  fi
+  if [ -f "$AGSX_DIR/$name.pid" ]; then
+    kill -0 "$(cat "$AGSX_DIR/$name.pid")" 2>/dev/null && return 0
+  fi
+  pgrep -f "$BIN_DIR/.*$binpat" >/dev/null 2>&1
+}
+
+core_line() { # $1=显示名 $2=服务名 $3=是否启用(1/0) $4=版本号
+  if [ "$3" != "1" ]; then echo "$1：未启用"; return; fi
+  if svc_running "$2"; then echo "$1（版本V$4）：运行中"; else echo "$1（版本V$4）：未运行"; fi
+}
+
+# 安装后状态总览：三大内核运行状态 + 本机 IP 情况（学勇哥的显示格式）
+show_status_block() {
+  local xv="" sv="" av="" xe=0 se=0 ae=0
+  [ -x "$BIN_DIR/xray" ] && xv=$("$BIN_DIR/xray" version 2>/dev/null | head -n1 | awk '{print $2}')
+  [ -x "$BIN_DIR/sing-box" ] && sv=$("$BIN_DIR/sing-box" version 2>/dev/null | head -n1 | awk '{print $3}')
+  [ -x "$BIN_DIR/cloudflared" ] && av=$("$BIN_DIR/cloudflared" --version 2>/dev/null | awk '{print $3}')
+  has_proto_of_core xray && xe=1
+  has_proto_of_core singbox && se=1
+  var_set argo && ae=1
+  echo ""
+  echo "========当前三大内核运行状态========"
+  core_line "Sing-box" singbox "$se" "$sv"
+  core_line "Xray" xray "$xe" "$xv"
+  core_line "Argo" argo "$ae" "$av"
+  echo ""
+  echo "========当前服务器本地IP情况========"
+  local ipv4 ipv6 region rcountry rcity
+  ipv4=$(get_ipv4); ipv6=$(get_ipv6)
+  echo "本地IPv4地址：${ipv4:-无}"
+  echo "本地IPv6地址：${ipv6:-无}"
+  region=$(curl -s --max-time 6 "http://ip-api.com/json/?fields=country,city" 2>/dev/null)
+  rcountry=$(echo "$region" | grep -o '"country":"[^"]*"' | sed 's/.*:"//; s/"$//')
+  rcity=$(echo "$region" | grep -o '"city":"[^"]*"' | sed 's/.*:"//; s/"$//')
+  if [ -n "$rcountry" ]; then echo "服务器地区：$rcountry, $rcity"; else echo "服务器地区：未知"; fi
+}
+
 do_install() {
   need_root
   detect_env
@@ -1104,6 +1149,8 @@ do_install() {
       fi
     done
   fi
+
+  show_status_block
 
   echo ""
   c_green "安装完成！下面是你的节点链接（agsx list 随时再看）："
