@@ -1,0 +1,72 @@
+# ============================================================
+# deploy-sap.yml —— 一键部署到 SAP BTP（Cloud Foundry）
+#
+# 干嘛的：
+#   把仓库里的 SAP 版应用（根目录的 manifest.yml 描述的那套）
+#   推送到 SAP BTP 的 Cloud Foundry 免费环境里运行。
+#
+# 怎么用：
+#   在 GitHub 仓库页面点 Actions → deploy-sap → Run workflow，
+#   手动点一下才跑，不会自动触发。
+#
+# 用之前要先填的 Secrets（仓库 Settings → Secrets and variables
+# → Actions → New repository secret，逐个新建下面五个）：
+#   SAP_CF_API   —— SAP Cloud Foundry 的 API 端点
+#                   （形如 https://api.cf.eu10.hana.ondemand.com，
+#                    在 SAP BTP 控制台你的 Space 页面里能看到；
+#                    注意：这里的 CF 指 Cloud Foundry，
+#                    跟 Cloudflare 没关系，所以名字带 SAP 前缀）
+#   SAP_USER     —— 你的 SAP 账号邮箱
+#   SAP_PASSWORD —— 你的 SAP 账号密码
+#   SAP_ORG      —— SAP 里的组织名（Org）
+#   SAP_SPACE    —— SAP 里的空间名（Space，如 dev）
+#
+# 还要准备：
+#   仓库根目录要有一个 manifest.yml（SAP 应用的描述文件），
+#   没有的话这个工作流会报错停下。
+#
+# 注意：密码只填在 GitHub Secrets 里，
+#       千万不要写进代码或任何文件提交上来。
+# ============================================================
+
+name: deploy-sap
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: cf push 到 SAP BTP
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取仓库代码
+        uses: actions/checkout@v4
+
+      - name: 检查 manifest.yml 是否存在
+        run: |
+          if [ ! -f "manifest.yml" ]; then
+            echo "仓库根目录没有 manifest.yml，SAP 部署需要它，先补上再跑。"
+            exit 1
+          fi
+
+      - name: 安装 Cloud Foundry 官方 cf CLI
+        run: |
+          curl -fsSL "https://packages.cloudfoundry.org/stable?release=linux64-binary&version=v8&source=github" -o cf-cli.tgz
+          tar -xzf cf-cli.tgz
+          sudo mv cf8 /usr/local/bin/cf
+          cf version
+
+      - name: 登录 SAP Cloud Foundry
+        env:
+          SAP_CF_API: ${{ secrets.SAP_CF_API }}
+          SAP_USER: ${{ secrets.SAP_USER }}
+          SAP_PASSWORD: ${{ secrets.SAP_PASSWORD }}
+          SAP_ORG: ${{ secrets.SAP_ORG }}
+          SAP_SPACE: ${{ secrets.SAP_SPACE }}
+        run: |
+          cf api "$SAP_CF_API"
+          cf auth "$SAP_USER" "$SAP_PASSWORD"
+          cf target -o "$SAP_ORG" -s "$SAP_SPACE"
+
+      - name: 推送应用（cf push）
+        run: cf push
