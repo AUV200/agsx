@@ -1,0 +1,1 @@
+{"description":"AUV一键脚本（agsx）容器版 —— 适用于 Render / Koyeb 等 PaaS 容器平台","engines":{"node":">=18"},"name":"agsx-container","private":true,"scripts":{"start":"bash start.sh"},"version":"1.0.0"}

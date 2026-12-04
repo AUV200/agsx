@@ -35,7 +35,7 @@
 在生成器网页里拼好，形如：
 
 ```bash
-vlpt="" hypt="" vwpt="" argo="vwpt" bash <(curl -Ls https://raw.githubusercontent.com/你的用户名/agsx/main/agsx.sh)
+vlpt="" hypt="" vwpt="" argo="vwpt" bash <(curl -Ls https://raw.githubusercontent.com/AUV200/agsx/main/agsx.sh)
 ```
 
 端口留空 = 随机分配，最省心。

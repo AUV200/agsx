@@ -1,0 +1,74 @@
+# ============================================================================
+# AUV一键脚本 · SAP BTP Cloud Foundry 部署清单
+#
+# 用法：默认只启用第一个应用（sap.sh 通用版）。想换其他脚本，只改两处：
+#   1. name: 改成你自己的应用名（同一个空间里不能重名）
+#   2. command: 改成对应的脚本（sap.sh / saph.sh / sapsbx.sh / sapsbxh.sh）
+# 密钥类环境变量（UUID、AGK 等）不要写在这个文件里提交进 Git，
+# 用 cf set-env 或 SAP 控制台的“环境变量”页面填，填完 cf restage/restart。
+# 每个脚本的详细说明见 SAP.md。
+# ============================================================================
+---
+applications:
+  # ---- 默认：通用版（sing-box + VLESS-WS + 可选 Argo 隧道）----
+  - name: agsx-sap
+    memory: 512M
+    disk_quota: 1G
+    instances: 1
+    stack: cflinuxfs4
+    buildpacks:
+      - binary_buildpack
+    path: .
+    command: bash ./sap.sh
+    health-check-type: port
+    env:
+      NAME: AUV-SAP
+      # UUID: 在这里填或用 cf set-env 填（不填每次启动随机，链接会变）
+      # ARGO: "y"        # 启用临时隧道
+      # AGN: argo.example.com   # 固定隧道域名（和 AGK 一起填）
+      # AGQC: tcp        # 隧道模式，默认 http2；填 udp 走 QUIC
+
+  # ---- 备选一：Hysteria2 版（把上面应用的 command 改成 bash ./saph.sh 也行，
+  #      或者复制一段改名后单独 push；注意健康检查要用 process，
+  #      因为 Hy2 只监听 UDP，平台的端口健康检查（TCP）探不到）----
+  # - name: agsx-saph
+  #   memory: 512M
+  #   disk_quota: 1G
+  #   instances: 1
+  #   stack: cflinuxfs4
+  #   buildpacks:
+  #     - binary_buildpack
+  #   path: .
+  #   command: bash ./saph.sh
+  #   health-check-type: process
+  #   env:
+  #     NAME: AUV-SAP-HY2
+
+  # ---- 备选二：sing-box 精简多协议版 ----
+  # - name: agsx-sapsbx
+  #   memory: 512M
+  #   disk_quota: 1G
+  #   instances: 1
+  #   stack: cflinuxfs4
+  #   buildpacks:
+  #     - binary_buildpack
+  #   path: .
+  #   command: bash ./sapsbx.sh
+  #   health-check-type: port
+  #   env:
+  #     NAME: AUV-SAP-SBX
+  #     SAP_PROTOCOLS: "vwpt,anpt,sspt"
+
+  # ---- 备选三：sing-box + Hy2 组合版 ----
+  # - name: agsx-sapsbxh
+  #   memory: 512M
+  #   disk_quota: 1G
+  #   instances: 1
+  #   stack: cflinuxfs4
+  #   buildpacks:
+  #     - binary_buildpack
+  #   path: .
+  #   command: bash ./sapsbxh.sh
+  #   health-check-type: port
+  #   env:
+  #     NAME: AUV-SAP-SBXH

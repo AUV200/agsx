@@ -25,7 +25,7 @@ CERT_DIR="$AGSX_DIR/cert"              # 证书目录
 VARS_FILE="$AGSX_DIR/vars.conf"        # 用户变量保存（rep 用）
 STATE_FILE="$AGSX_DIR/state.env"       # 安装生成的密钥/端口等状态（list 用）
 SHORTCUT="/usr/local/bin/agsx"         # 快捷命令安装位置
-SCRIPT_RAW_URL="https://raw.githubusercontent.com/auv/agsx/main/agsx.sh"  # 占位：建仓后换成正式地址
+SCRIPT_RAW_URL="https://raw.githubusercontent.com/AUV200/agsx/main/agsx.sh"  # 占位：建仓后换成正式地址
 
 # 全部协议变量名（顺序即 list 展示顺序）
 PROTO_VARS="vlpt vwpt vipt wtpt xhpt vxpt xupt xcpt vmpt hypt tupt anpt snpt nvpt arpt sspt sopt"
@@ -930,7 +930,7 @@ case "$v" in
 vlpt)
 echo "vless://$uuid_all@$addr:$vlpt?encryption=$(urlenc "$(state_get ENC_ENC_vlpt)")&flow=xtls-rprx-vision&security=reality&sni=$reym_v&fp=chrome&pbk=$(state_get REALITY_PUB)&sid=$(state_get REALITY_SID)&type=tcp&spx=%2F#$tag";;
 vwpt)
-if [ "$argo_tgt" = "vwpt"] && [ -n "$argo_domain"]; then
+if [ "$argo_tgt" = "vwpt"] && [ -n "$argo_domain" ]; then
 echo "vless://$uuid_all@$argo_domain:443?encryption=$(urlenc "$(state_get ENC_ENC_vwpt)")&security=tls&sni=$argo_domain&fp=chrome&type=ws&host=$argo_domain&path=$(urlenc "$(state_get PATH_vwpt)")#$tag"
 else
 echo "vless://$uuid_all@$addr:$vwpt?encryption=$(urlenc "$(state_get ENC_ENC_vwpt)")&security=none&type=ws&path=$(urlenc "$(state_get PATH_vwpt)")#$tag"
@@ -938,7 +938,7 @@ fi;;
 vipt)
 echo "vless://$uuid_all@$addr:$vipt?flow=xtls-rprx-vision&security=tls&sni=$(state_get TLS_DOMAIN)&type=tcp$self_tls#$tag";;
 wtpt)
-if [ -n "${cfip:-}"]; then
+if [ -n "${cfip:-}" ]; then
 echo "vless://$uuid_all@$cfip:443?security=tls&sni=${cdnym:-}&type=ws&host=${cdnym:-}&path=$(urlenc "$(state_get PATH_wtpt)")#$tag"
 else
 echo "vless://$uuid_all@$addr:$wtpt?security=tls&sni=$(state_get TLS_DOMAIN)&type=ws&host=$(state_get TLS_DOMAIN)&path=$(urlenc "$(state_get PATH_wtpt)")$self_tls#$tag"
@@ -946,7 +946,7 @@ fi;;
 xhpt)
 echo "vless://$uuid_all@$addr:$xhpt?encryption=$(urlenc "$(state_get ENC_ENC_xhpt)")&security=reality&sni=$reym_v&fp=chrome&pbk=$(state_get REALITY_PUB)&sid=$(state_get REALITY_SID)&type=xhttp&path=$(urlenc "$(state_get PATH_xhpt)")&mode=auto#$tag";;
 vxpt)
-if [ "$argo_tgt" = "vxpt"] && [ -n "$argo_domain"]; then
+if [ "$argo_tgt" = "vxpt"] && [ -n "$argo_domain" ]; then
 echo "vless://$uuid_all@$argo_domain:443?encryption=$(urlenc "$(state_get ENC_ENC_vxpt)")&security=tls&sni=$argo_domain&fp=chrome&type=xhttp&host=$argo_domain&path=$(urlenc "$(state_get PATH_vxpt)")&mode=auto#$tag"
 else
 echo "vless://$uuid_all@$addr:$vxpt?encryption=$(urlenc "$(state_get ENC_ENC_vxpt)")&security=none&type=xhttp&path=$(urlenc "$(state_get PATH_vxpt)")&mode=auto#$tag"
@@ -957,7 +957,7 @@ xcpt)
 echo "vless://$uuid_all@$addr:$xcpt?security=tls&sni=$(state_get TLS_DOMAIN)&type=xhttp&path=$(urlenc "$(state_get PATH_xcpt)")&mode=auto$self_tls#$tag";;
 vmpt)
 local j
-if [ -n "${cfip:-}"]; then
+if [ -n "${cfip:-}" ]; then
 j="{\"v\":\"2\",\"ps\":\"$(node_tag vmpt)\",\"add\":\"$cfip\",\"port\":\"443\",\"id\":\"$uuid_all\",\"aid\":\"0\",\"scy\":\"auto\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"${cdnym:-}\",\"path\":\"$(state_get PATH_vmpt)\",\"tls\":\"tls\",\"sni\":\"${cdnym:-}\"}"
 else
 j="{\"v\":\"2\",\"ps\":\"$(node_tag vmpt)\",\"add\":\"$(echo "$addr" | tr -d '[]')\",\"port\":\"$vmpt\",\"id\":\"$uuid_all\",\"aid\":\"0\",\"scy\":\"auto\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"\",\"path\":\"$(state_get PATH_vmpt)\",\"tls\":\"\"}"
@@ -992,7 +992,7 @@ done
 
 # agsx list 的输出：按协议分段，每段带一句人话说明
 print_links() {
-if [! -f "$STATE_FILE"]; then
+if [ ! -f "$STATE_FILE" ]; then
 err "还没装过，先运行安装命令再看链接"
 exit 1
 fi
@@ -1013,7 +1013,7 @@ echo ""
 c_green "导进客户端后，更新订阅即可同步最新节点"
 sub_url
 fi
-if [ -n "$(state_get ARGO_DOMAIN)"]; then
+if [ -n "$(state_get ARGO_DOMAIN)" ]; then
 echo ""
 echo "Argo 隧道域名：$(state_get ARGO_DOMAIN)（走隧道的协议已拼进上面的链接）"
 fi
