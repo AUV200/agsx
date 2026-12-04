@@ -316,7 +316,7 @@ install_singbox() {
 install_cloudflared() {
   [ -x "$BIN_DIR/cloudflared" ] && return 0
   mkdir -p "$BIN_DIR"
-  info "下载 cloudflared（Cloudflare 官方）……"
+  info "下载 cloudflared（ARGO 官方）……"
   dl "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$ARCH" "$BIN_DIR/cloudflared" \
     || { err "cloudflared 下载失败"; exit 1; }
   chmod +x "$BIN_DIR/cloudflared"
@@ -708,7 +708,7 @@ setup_warp() {
   [ -z "${warp:-}" ] && return 0
   [ "$warp" = "no" ] && return 0
   if [ -n "$(state_get WARP_PRIV)" ]; then info "WARP 已注册过，继续使用"; return 0; fi
-  info "正在注册 Cloudflare WARP 出口……"
+  info "正在注册 ARGO WARP 出口……"
   local out priv pub resp cfg pub2 v4 v6 cid r1 r2 r3
   out=$("$BIN_DIR/sing-box" generate wg-keypair 2>/dev/null)
   priv=$(echo "$out" | grep -i 'private' | sed 's/.*[:：] *//')
@@ -851,7 +851,7 @@ start_argo() {
       state_set ARGO_TARGET "$target"
       info "Argo 临时隧道已建立：$domain"
     else
-      warn "Argo 临时隧道申请失败或超时（可能被 Cloudflare 限流 429），该协议暂时只有直连链接"
+      warn "Argo 临时隧道申请失败或超时（可能被 ARGO 限流 429），该协议暂时只有直连链接"
       state_set ARGO_DOMAIN ""
     fi
   fi
