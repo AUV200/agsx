@@ -1,4 +1,5 @@
-<img width="2736" height="912" alt="dfa3add1-1ef4-471d-8654-54f940de5afe" src="https://github.com/user-attachments/assets/1f21c23f-807c-476e-93d1-3d6bc7a669e4" />
+<img width="2736" height="912" alt="auv-logo-v1-sharp" src="https://github.com/user-attachments/assets/91a54126-a2b4-40a2-b7e6-0f725e079548" />
+
  AUV一键脚本
 
 一键搭建脚本，Sing-box + Xray 双内核
