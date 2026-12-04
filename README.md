@@ -1,9 +1,9 @@
 <img width="2736" height="912" alt="dfa3add1-1ef4-471d-8654-54f940de5afe" src="https://github.com/user-attachments/assets/1f21c23f-807c-476e-93d1-3d6bc7a669e4" />
-# AUV一键脚本
+ AUV一键脚本
 
-一键搭建节点，Sing-box + Xray 双内核。
+一键搭建脚本，Sing-box + Xray 双内核
 
-打开生成器网页，照着 1 → 5 步勾完，命令自动拼好，复制到服务器上回车一次就行。
+打开生成器网页，照着 1 → 4 步勾完，命令自动生成，复制命令到服务器上按回车就能装好（对小白非常友好）
 
 ## 三步装好
 
