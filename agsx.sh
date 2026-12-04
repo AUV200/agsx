@@ -1392,15 +1392,15 @@ echo "socks://$(printf '%s' "$uuid_all:$uuid_all" | base64 -w0)@$addr:$sopt#$tag
 esac
 }
 
-# 隧道入口域名：443 用 cfip 第一个词（缺省 apple.com），80 用第二个词（缺省 www.microsoft.com）
+# 隧道入口域名：443 用 cfip 第一个词（缺省 icook.com.tw），80 用第二个词（缺省 www.visa.com）
 argo_entry() { # $1=443|80
 local w1 w2
 w1=$(echo ${cfip:-} | awk '{print $1}')
 w2=$(echo ${cfip:-} | awk '{print $2}')
 if [ "$1" = "443" ]; then
-if [ -n "$w1" ]; then echo "$w1"; else echo "apple.com"; fi
+if [ -n "$w1" ]; then echo "$w1"; else echo "icook.com.tw"; fi
 else
-if [ -n "$w2" ]; then echo "$w2"; else echo "www.microsoft.com"; fi
+if [ -n "$w2" ]; then echo "$w2"; else echo "www.visa.com"; fi
 fi
 }
 
