@@ -601,7 +601,7 @@ gen_xray_config() {
   local f="$CONF_DIR/xray.json"
   local uuid_all reym_v dec priv sid cert key
   uuid_all=$(state_get UUID_ALL)
-  reym_v="${reym:-apple.com}"
+  reym_v="${reym:-www.lovelive-anime.jp}"
   dec=$(state_get ENC_DEC)
   priv=$(state_get REALITY_PRIV)
   sid=$(state_get REALITY_SID)
@@ -858,7 +858,7 @@ gen_singbox_config() {
   local f="$CONF_DIR/sing-box.json"
   local uuid_all reym_v cert key
   uuid_all=$(state_get UUID_ALL)
-  reym_v="${reym:-apple.com}"
+  reym_v="${reym:-www.lovelive-anime.jp}"
   cert=$(state_get TLS_CERT)
   key=$(state_get TLS_KEY)
   mkdir -p "$CONF_DIR"
@@ -1330,7 +1330,7 @@ build_link_for() {
 local v="$1" addr uuid_all reym_v tag enc pub sid tlsd self self_tls hop
 addr=$(server_addr)
 uuid_all=$(state_get UUID_ALL)
-reym_v="${reym:-apple.com}"
+reym_v="${reym:-www.lovelive-anime.jp}"
 tag=$(node_tag "$v")
 enc=$(state_get ENC_ENC)
 pub=$(state_get REALITY_PUB)
@@ -1610,7 +1610,7 @@ echo "◆ 启用 Xray 内核"
 echo "────────────────────────────────────────"
 install_xray
 echo "UUID密码：$(state_get UUID_ALL)"
-if var_set vlpt || var_set xhpt; then echo "Reality域名：${reym:-apple.com}"; fi
+if var_set vlpt || var_set xhpt; then echo "Reality域名：${reym:-www.lovelive-anime.jp}"; fi
 for v in vlpt vwpt vipt wtpt xhpt vxpt xupt xcpt; do
 if var_set "$v"; then echo "$(proto_name "$v")端口：${!v}"; fi
 done
