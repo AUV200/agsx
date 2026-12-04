@@ -1,38 +1,44 @@
 #!/bin/bash
 # ============================================================================
-# AUV一键脚本 (agsx) —— 自有节点一键安装脚本
+# AUV一键脚本 (agsx) —— 自有节点一键安装脚本（v2 重写版）
 # 双内核：Sing-box + Xray；支持 VLESS / VMess / Hysteria2 / TUIC / AnyTLS /
 #         Snell / Naive / Shadowsocks-2022 / Socks5 等协议与 Argo 隧道。
-# 本脚本为原创实现，内核二进制全部来自官方发布源：
+# 本脚本为原创实现；行为与输出格式参考 Argosbx 的成熟做法；
+# 内核二进制全部来自官方发布源：
 #   sing-box   -> github.com/SagerNet/sing-box
 #   Xray       -> github.com/XTLS/Xray-core
 #   cloudflared-> github.com/cloudflare/cloudflared
 #
 # 用法：
 #   变量="值" bash agsx.sh          按变量安装（生成器网页生成的命令即此形式）
-#   agsx list                       查看所有节点链接
-#   agsx rep                        用上次保存的变量重新安装
+#   agsx list                       查看节点链接与运行状态
+#   agsx rep                        用上次保存的变量重新安装（可叠加新变量）
 #   agsx del                        卸载干净
 #   agsx res                        重启全部服务
 #   agsx upx / agsx ups / agsx upa  升级 Xray / sing-box / cloudflared
+#
+# 变量约定：协议变量存在=启用，值为空=随机端口，值为数字=指定端口。
 # ============================================================================
 
 # ----------------------------- 全局常量 -------------------------------------
+SCRIPT_VERSION="AUV12.04.26"              # 脚本版本（显示在安装开头）
 AGSX_DIR="$HOME/agsx"                 # 数据目录
 BIN_DIR="$AGSX_DIR/bin"                # 内核二进制目录
 CONF_DIR="$AGSX_DIR/conf"              # 配置文件目录
 CERT_DIR="$AGSX_DIR/cert"              # 证书目录
 VARS_FILE="$AGSX_DIR/vars.conf"        # 用户变量保存（rep 用）
-STATE_FILE="$AGSX_DIR/state.env"       # 安装生成的密钥/端口等状态（list 用）
+STATE_FILE="$AGSX_DIR/state.env"       # 安装生成的密钥/状态（list 用）
 SHORTCUT="/usr/local/bin/agsx"         # 快捷命令安装位置
-SCRIPT_RAW_URL="https://raw.githubusercontent.com/AUV200/agsx/main/agsx.sh"  # 占位：建仓后换成正式地址
+SCRIPT_RAW_URL="https://raw.githubusercontent.com/AUV200/agsx/main/agsx.sh"
 
 # 全部协议变量名（顺序即 list 展示顺序）
 PROTO_VARS="vlpt vwpt vipt wtpt xhpt vxpt xupt xcpt vmpt hypt tupt anpt snpt nvpt arpt sspt sopt"
 # 全部可保存的用户变量
 ALL_VARS="$PROTO_VARS argo agn agk agqc sub subid subpt uuid reym cfip alns hyjpt cdnym warp ippz oap name"
+# 可走 Argo 隧道的协议（隧道段按此顺序列全）
+ARGO_PROTOS="vwpt vxpt vmpt"
 
-# 协议中文名与一句话说明（list 输出用）
+# 协议显示名与一句话说明（list 输出用）
 proto_name() {
   case "$1" in
     vlpt) echo "Vless-tcp-reality-enc" ;;
@@ -58,14 +64,14 @@ proto_name() {
 proto_desc() {
   case "$1" in
     vlpt) echo "主力直连节点，伪装强、速度稳" ;;
-    vwpt) echo "备用节点，走 Argo 隧道，IP 被封了也能用" ;;
+    vwpt) echo "备用节点，可走 Argo 隧道，IP 被封了也能用" ;;
     vipt) echo "自有域名证书直连" ;;
     wtpt) echo "兼容性最好，老客户端都认" ;;
     xhpt) echo "XHTTP 新传输配 REALITY，抗封锁更强" ;;
     vxpt) echo "XHTTP 版 WS-ENC，可走隧道" ;;
     xupt) echo "XHTTP 证书版（UDP 上行），可套 CDN" ;;
     xcpt) echo "XHTTP 证书版（TCP/UDP），可套 CDN" ;;
-    vmpt) echo "老协议全兼容，给隧道当备选" ;;
+    vmpt) echo "老协议全兼容，可走隧道" ;;
     hypt) echo "抢网速的高手，晚高峰用它" ;;
     tupt) echo "和 Hy2 同类的抢速协议" ;;
     anpt) echo "新式直连，伪装成正常网页流量" ;;
@@ -85,7 +91,7 @@ proto_core() {
   esac
 }
 
-# ----------------------------- 小工具函数 -----------------------------------
+# ----------------------------- 输出小工具 -----------------------------------
 c_green() { printf '\033[32m%s\033[0m\n' "$*"; }
 c_yellow() { printf '\033[33m%s\033[0m\n' "$*"; }
 c_red() { printf '\033[31m%s\033[0m\n' "$*"; }
@@ -93,6 +99,7 @@ info() { echo "[信息] $*"; }
 warn() { c_yellow "[提醒] $*"; }
 err() { c_red "[错误] $*" >&2; }
 
+# ----------------------------- 变量小工具 -----------------------------------
 # 变量是否被设置（存在即算，空值也算——代表启用且随机端口）
 var_set() { [ -n "${!1+x}" ]; }
 # 变量值（未设置时输出空）
@@ -102,7 +109,11 @@ var_val() { echo "${!1:-}"; }
 rand_port() {
   local p i
   for i in 1 2 3 4 5 6 7 8 9 10; do
-    p=$(( (RANDOM * 32768 + RANDOM) % 55536 + 10000 ))
+    if command -v shuf >/dev/null 2>&1; then
+      p=$(shuf -i 10000-65535 -n 1)
+    else
+      p=$(( (RANDOM * 32768 + RANDOM) % 55536 + 10000 ))
+    fi
     if command -v ss >/dev/null 2>&1; then
       ss -tuln 2>/dev/null | grep -q ":$p " || { echo "$p"; return; }
     else
@@ -119,53 +130,98 @@ gen_uuid() {
   elif command -v uuidgen >/dev/null 2>&1; then
     uuidgen | tr 'A-Z' 'a-z'
   else
-    # 兜底：用随机数拼一个
     printf '%s-%s-4%s-%s-%s\n' \
-      "$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
-      "$(head -c2 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
-      "$(head -c2 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c2-4)" \
-      "$(head -c2 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
-      "$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      "$(rand_hex 4)" "$(rand_hex 2)" \
+      "$(rand_hex 2 | cut -c2-4)" "$(rand_hex 2)" "$(rand_hex 6)"
   fi
 }
 
-# 随机十六进制串（$1=字节数）
+# 随机十六进制串（$1=字节数，输出 2*$1 个字符）
 rand_hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 # 随机 base64 串（$1=字节数）
 rand_b64() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
-# URL 编码（用于拼分享链接参数）
-urlenc() {
-  local s="$1" out="" c i
-  for (( i=0; i<${#s}; i++ )); do
-    c="${s:i:1}"
-    case "$c" in
-      [a-zA-Z0-9.~_-]) out="$out$c" ;;
-      *) out="$out$(printf '%%%02X' "'$c")" ;;
-    esac
-  done
-  echo "$out"
-}
 
+# ----------------------------- 网络信息 -------------------------------------
 # 检测公网 IPv4 / IPv6（多个来源兜底）
 get_ipv4() {
-  curl -s4 --max-time 6 https://api.ipify.org 2>/dev/null \
-    || curl -s4 --max-time 6 https://ifconfig.me 2>/dev/null \
-    || curl -s4 --max-time 6 https://ip.sb 2>/dev/null
+  local src ip
+  for src in https://icanhazip.com https://api.ipify.org https://ifconfig.me https://ip.sb; do
+    ip=$(curl -s4 --max-time 5 "$src" 2>/dev/null | tr -d ' \n')
+    case "$ip" in
+      *[!0-9.]*|'') : ;;  # 空或含非法字符（含冒号=NAT64 串扰）丢弃，换下一个源
+      *) echo "$ip"; return ;;
+    esac
+  done
 }
 get_ipv6() {
-  curl -s6 --max-time 6 https://api64.ipify.org 2>/dev/null \
-    || curl -s6 --max-time 6 https://ifconfig.me 2>/dev/null \
-    || curl -s6 --max-time 6 https://ip.sb 2>/dev/null
+  local src ip
+  for src in https://icanhazip.com https://api64.ipify.org https://ifconfig.me https://ip.sb; do
+    ip=$(curl -s6 --max-time 5 "$src" 2>/dev/null | tr -d ' \n')
+    case "$ip" in
+      *:*[!0-9a-fA-F:.]*) : ;;  # 含非法字符丢弃
+      *:*) echo "$ip"; return ;;
+      *) : ;;
+    esac
+  done
 }
 
-# 按 ippz 决定链接里用的服务器地址：1=仅IPv4，2=仅IPv6，空=自动（优先 v4）
+# 服务器地区（状态块展示用；查不到返回“未知”）
+get_location() {
+  local loc
+  loc=$(curl -s4 --max-time 5 -k https://ip.fm 2>/dev/null | sed -n 's/.*Location: //p' | head -n1 | sed 's/<[^>]*>.*//')
+  if [ -z "$loc" ]; then
+    loc=$(curl -s --max-time 5 "http://ip-api.com/json/?fields=country,city" 2>/dev/null \
+      | sed -n 's/.*"country": *"\([^"]*\)".*"city": *"\([^"]*\)".*/\1, \2/p')
+  fi
+  [ -n "$loc" ] && echo "$loc" || echo "未知"
+}
+
+# 链接里用的服务器地址（一次运行内缓存，避免每个链接重复查询且结果不一致）
+_SERVER_ADDR=""
 server_addr() {
-  local v4 v6
+  if [ -n "$_SERVER_ADDR" ]; then echo "$_SERVER_ADDR"; return; fi
+  local v4 v6 addr=""
   case "${ippz:-}" in
-    1) get_ipv4 ;;
-    2) v6=$(get_ipv6); [ -n "$v6" ] && echo "[$v6]" || get_ipv4 ;;
-    *) v4=$(get_ipv4); if [ -n "$v4" ]; then echo "$v4"; else v6=$(get_ipv6); [ -n "$v6" ] && echo "[$v6]"; fi ;;
+    4|1) addr=$(get_ipv4) ;;
+    6|2)
+      v6=$(get_ipv6)
+      if [ -n "$v6" ]; then addr="[$v6]"; else addr=$(get_ipv4); fi
+      ;;
+    *)
+      v4=$(get_ipv4)
+      if [ -n "$v4" ]; then
+        addr="$v4"
+      else
+        v6=$(get_ipv6)
+        if [ -n "$v6" ]; then addr="[$v6]"; fi
+      fi
+      ;;
   esac
+  if [ -z "$addr" ]; then
+    # 公网 IP 查不到时兜底用本机第一个网卡地址
+    addr=$(hostname -I 2>/dev/null | awk '{print $1}')
+  fi
+  _SERVER_ADDR="$addr"
+  echo "$addr"
+}
+
+# 检测双栈情况（决定内核出站的地址族策略），结果写全局 XDOM / SBSTRAT
+V4_OK=0
+V6_OK=0
+XDOM="UseIP"
+SBSTRAT="prefer_ipv6"
+detect_stack() {
+  curl -s4 --max-time 3 https://icanhazip.com >/dev/null 2>&1 && V4_OK=1
+  curl -s6 --max-time 3 https://icanhazip.com >/dev/null 2>&1 && V6_OK=1
+  if [ "$V4_OK" = "1" ] && [ "$V6_OK" = "1" ]; then
+    XDOM="ForceIPv6v4"; SBSTRAT="prefer_ipv6"
+  elif [ "$V4_OK" = "1" ]; then
+    XDOM="ForceIPv4v6"; SBSTRAT="ipv4_only"
+  elif [ "$V6_OK" = "1" ]; then
+    XDOM="ForceIPv6v4"; SBSTRAT="ipv6_only"
+  else
+    XDOM="UseIP"; SBSTRAT="prefer_ipv6"
+  fi
 }
 
 # ------------------------- 变量/状态的保存与读取 -----------------------------
@@ -180,7 +236,7 @@ save_vars() {
     fi
   done
 }
-load_vars() { [ -f "$VARS_FILE" ] && . "$VARS_FILE"; }
+load_vars() { if [ -f "$VARS_FILE" ]; then . "$VARS_FILE"; fi; }
 
 # 状态（密钥、短 ID、隧道域名等）读写：state_set KEY VALUE / state_get KEY
 state_set() {
@@ -191,7 +247,7 @@ state_set() {
   printf '%s="%s"\n' "$1" "$2" >> "$STATE_FILE"
 }
 state_get() {
-  [ -f "$STATE_FILE" ] || return 0
+  if [ ! -f "$STATE_FILE" ]; then return 0; fi
   grep "^$1=" "$STATE_FILE" | tail -n1 | cut -d'"' -f2
 }
 
@@ -217,8 +273,9 @@ resolve_ports() {
 ARCH=""        # amd64 / arm64
 OS_ID=""       # debian / ubuntu / alpine 等
 HAS_SYSTEMD=0
+ENV_DONE=0
 
-detect_env() {
+detect_env() { # $1=quiet 时不打印系统信息行
   case "$(uname -m)" in
     x86_64|amd64) ARCH="amd64" ;;
     aarch64|arm64) ARCH="arm64" ;;
@@ -228,10 +285,14 @@ detect_env() {
     . /etc/os-release
     OS_ID="${ID:-}"
   fi
-  if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+  # systemd 必须是 1 号进程才算数（容器里只有 systemctl 二进制不算）
+  if pidof systemd >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
     HAS_SYSTEMD=1
   fi
-  info "系统：${OS_ID:-未知} / 架构：$ARCH / systemd：$([ $HAS_SYSTEMD = 1 ] && echo 有 || echo 无)"
+  ENV_DONE=1
+  if [ "${1:-}" != "quiet" ]; then
+    info "系统：${OS_ID:-未知} / 架构：$ARCH / systemd：$(if [ "$HAS_SYSTEMD" = "1" ]; then echo 有; else echo 无; fi)"
+  fi
 }
 
 # 安装基础依赖（curl、openssl、解压工具等），按发行版分流
@@ -241,13 +302,13 @@ install_deps() {
   command -v openssl >/dev/null 2>&1 || need="$need openssl"
   command -v unzip >/dev/null 2>&1 || need="$need unzip"
   command -v tar >/dev/null 2>&1 || need="$need tar"
-  [ -z "$need" ] && return 0
+  if [ -z "$need" ]; then return 0; fi
   info "安装基础依赖：$need"
   case "$OS_ID" in
     alpine)
       apk add --no-cache bash curl openssl unzip tar ca-certificates >/dev/null 2>&1 \
         || { err "apk 安装依赖失败"; exit 1; } ;;
-    debian|ubuntu|*)
+    *)
       if command -v apt-get >/dev/null 2>&1; then
         apt-get update -y >/dev/null 2>&1
         apt-get install -y $need ca-certificates >/dev/null 2>&1 \
@@ -274,16 +335,22 @@ dl() { # dl URL DEST —— 带重试的下载
 }
 
 # 取 GitHub 仓库最新 release 的 tag（$1=owner/repo）
+# 优先走 releases/latest 的重定向（不吃 API 配额），失败再走 API
 gh_latest_tag() {
+  local url
+  url=$(curl -sIL --max-time 20 -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest" 2>/dev/null)
+  case "$url" in
+    */tag/*) echo "${url##*/tag/}"; return 0 ;;
+  esac
   curl -s --max-time 20 "https://api.github.com/repos/$1/releases/latest" \
     | grep '"tag_name"' | head -n1 | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/'
 }
 
 install_xray() {
-  [ -x "$BIN_DIR/xray" ] && return 0
+  if [ -x "$BIN_DIR/xray" ]; then return 0; fi
   mkdir -p "$BIN_DIR"
   local zip="Xray-linux-64.zip"
-  [ "$ARCH" = "arm64" ] && zip="Xray-linux-arm64-v8a.zip"
+  if [ "$ARCH" = "arm64" ]; then zip="Xray-linux-arm64-v8a.zip"; fi
   info "下载 Xray（XTLS 官方）……"
   local tmp; tmp=$(mktemp -d)
   dl "https://github.com/XTLS/Xray-core/releases/latest/download/$zip" "$tmp/x.zip" \
@@ -295,11 +362,11 @@ install_xray() {
 }
 
 install_singbox() {
-  [ -x "$BIN_DIR/sing-box" ] && return 0
+  if [ -x "$BIN_DIR/sing-box" ]; then return 0; fi
   mkdir -p "$BIN_DIR"
   local tag ver pkg
   tag=$(gh_latest_tag "SagerNet/sing-box")
-  [ -z "$tag" ] && { err "获取 sing-box 最新版本失败"; exit 1; }
+  if [ -z "$tag" ]; then err "获取 sing-box 最新版本失败"; exit 1; fi
   ver="${tag#v}"
   pkg="sing-box-$ver-linux-$ARCH.tar.gz"
   info "下载 sing-box $tag（SagerNet 官方）……"
@@ -314,7 +381,7 @@ install_singbox() {
 }
 
 install_cloudflared() {
-  [ -x "$BIN_DIR/cloudflared" ] && return 0
+  if [ -x "$BIN_DIR/cloudflared" ]; then return 0; fi
   mkdir -p "$BIN_DIR"
   info "下载 cloudflared（ARGO 官方）……"
   dl "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$ARCH" "$BIN_DIR/cloudflared" \
@@ -328,37 +395,36 @@ upgrade_xray() { rm -f "$BIN_DIR/xray"; install_xray; restart_service xray; c_gr
 upgrade_singbox() { rm -f "$BIN_DIR/sing-box"; install_singbox; restart_service singbox; c_green "sing-box 升级完成"; }
 upgrade_cloudflared() { rm -f "$BIN_DIR/cloudflared"; install_cloudflared; restart_service argo; c_green "cloudflared 升级完成"; }
 
-# 把脚本自身安装为快捷命令 agsx（下载运行时从标准输入/临时文件执行则跳过）
+# 把脚本自身安装为快捷命令 agsx（通过管道运行时改为从仓库下载一份）
 install_shortcut() {
   local self="${BASH_SOURCE[0]:-}"
   if [ -n "$self" ] && [ -f "$self" ]; then
-    cp "$self" "$SHORTCUT" 2>/dev/null && chmod +x "$SHORTCUT" 2>/dev/null \
-      && info "快捷命令已安装：agsx（以后直接敲 agsx list / agsx rep）" \
-      || warn "快捷命令安装失败（权限不足时可忽略）"
-  else
-    # 通过 bash <(curl ...) 方式运行时 $0 不是文件：重新下载一份自己
-    if dl "$SCRIPT_RAW_URL" "$SHORTCUT" 2>/dev/null; then
-      chmod +x "$SHORTCUT" 2>/dev/null
-      info "快捷命令已安装：agsx"
+    if cp "$self" "$SHORTCUT" 2>/dev/null && chmod +x "$SHORTCUT" 2>/dev/null; then
+      info "快捷命令已安装：agsx（以后直接敲 agsx list / agsx rep）"
     else
-      warn "未能自动安装快捷命令（仓库地址还是占位），不影响本次安装"
+      warn "快捷命令安装失败（权限不足时可忽略）"
     fi
+  elif dl "$SCRIPT_RAW_URL" "$SHORTCUT" 2>/dev/null; then
+    chmod +x "$SHORTCUT" 2>/dev/null
+    info "快捷命令已安装：agsx"
+  else
+    warn "未能自动安装快捷命令，不影响本次安装"
   fi
 }
 
 # --------------------------- 证书与密钥生成 ---------------------------------
-# 自签证书（Hy2/TUIC/Naive/AnyTLS 等用）：$1=域名(SNI) $2=证书名
-make_self_cert() {
-  local sni="$1" base="$CERT_DIR/$2"
+# 全机共用一张自签证书（EC，CN=www.bing.com）：Hy2/TUIC/AnyTLS/Naive/XHTTP-TLS 共用
+make_shared_cert() {
   mkdir -p "$CERT_DIR"
-  if [ ! -f "$base.crt" ]; then
-    openssl req -x509 -newkey rsa:2048 -nodes -keyout "$base.key" -out "$base.crt" \
-      -days 3650 -subj "/CN=$sni" -addext "subjectAltName=DNS:$sni" >/dev/null 2>&1 \
-      || { err "自签证书生成失败（$2）"; exit 1; }
-  fi
+  if [ -f "$CERT_DIR/shared.crt" ] && [ -f "$CERT_DIR/shared.key" ]; then return 0; fi
+  openssl ecparam -genkey -name prime256v1 -out "$CERT_DIR/shared.key" >/dev/null 2>&1 \
+    || { err "自签证书密钥生成失败"; exit 1; }
+  openssl req -new -x509 -days 36500 -key "$CERT_DIR/shared.key" \
+    -out "$CERT_DIR/shared.crt" -subj "/CN=www.bing.com" >/dev/null 2>&1 \
+    || { err "自签证书生成失败"; exit 1; }
 }
 
-# 尝试为域名申请真证书（alns=y 时）：成功返回 0。优先 certbot，其次 acme.sh 已存在时用之
+# 尝试为域名申请真证书（alns 开启时，certbot standalone）：成功输出证书 base 路径
 try_real_cert() {
   local domain="$1" base="$CERT_DIR/real-$domain"
   mkdir -p "$CERT_DIR"
@@ -368,348 +434,108 @@ try_real_cert() {
         --register-unsafely-without-email -d "$domain" >/dev/null 2>&1; then
       cp "/etc/letsencrypt/live/$domain/fullchain.pem" "$base.crt" 2>/dev/null
       cp "/etc/letsencrypt/live/$domain/privkey.pem" "$base.key" 2>/dev/null
-      [ -f "$base.crt" ] && { echo "$base"; return 0; }
+      if [ -f "$base.crt" ]; then echo "$base"; return 0; fi
     fi
   fi
   return 1
 }
 
-# REALITY 密钥对（Xray）：结果写入 state: REALITY_PRIV / REALITY_PUB / REALITY_SID
+# 决定 TLS 类协议用哪张证书，结果写 state：
+#   TLS_CERT / TLS_KEY：证书文件路径；TLS_DOMAIN：链接里的 SNI/域名；TLS_SELF：1=自签
+prepare_tls_cert() {
+  local domain base
+  domain="${cdnym:-${agn:-}}"
+  make_shared_cert
+  if [ "${alns:-}" = "y" ] || [ "${alns:-}" = "1" ] || [ "${alns:-}" = "yes" ]; then
+    if [ -n "$domain" ] && base=$(try_real_cert "$domain"); then
+      state_set TLS_CERT "$base.crt"
+      state_set TLS_KEY "$base.key"
+      state_set TLS_DOMAIN "$domain"
+      state_set TLS_SELF "0"
+      info "TLS 证书：已使用 $domain 的真证书"
+      return
+    fi
+    warn "alns 已开启但真证书申请失败，改用自签证书（客户端需允许不安全连接）"
+  fi
+  state_set TLS_CERT "$CERT_DIR/shared.crt"
+  state_set TLS_KEY "$CERT_DIR/shared.key"
+  state_set TLS_DOMAIN "${domain:-www.bing.com}"
+  state_set TLS_SELF "1"
+}
+
+# REALITY 密钥对（Xray）：生成一次并保存，rep 时复用（链接保持稳定）
 gen_reality_xray() {
+  if [ -n "$(state_get REALITY_PRIV)" ]; then return 0; fi
   local out priv pub
   out=$("$BIN_DIR/xray" x25519 2>/dev/null)
-  priv=$(echo "$out" | grep -i 'private' | sed 's/.*[:：] *//')
-  pub=$(echo "$out" | grep -i 'public' | sed 's/.*[:：] *//')
-  [ -z "$priv" ] && { err "xray x25519 生成失败"; exit 1; }
+  priv=$(echo "$out" | awk -F':' '/PrivateKey/ {print $2}' | xargs)
+  pub=$(echo "$out" | awk -F':' '/Password/ {print $2}' | xargs)
+  if [ -z "$priv" ]; then priv=$(echo "$out" | awk -F':' '/Private/ {print $2}' | xargs); fi
+  if [ -z "$pub" ]; then pub=$(echo "$out" | awk -F':' '/Public/ {print $2}' | xargs); fi
+  if [ -z "$priv" ] || [ -z "$pub" ]; then err "xray x25519 生成失败"; exit 1; fi
   state_set REALITY_PRIV "$priv"
   state_set REALITY_PUB "$pub"
   state_set REALITY_SID "$(rand_hex 4)"
 }
 # REALITY 密钥对（sing-box，Any-reality 用）
 gen_reality_singbox() {
-  local out priv pub
+  if [ -n "$(state_get SB_REALITY_PRIV)" ]; then return 0; fi
+  local out priv pub sid
   out=$("$BIN_DIR/sing-box" generate reality-keypair 2>/dev/null)
-  priv=$(echo "$out" | grep -i 'private' | sed 's/.*[:：] *//')
-  pub=$(echo "$out" | grep -i 'public' | sed 's/.*[:：] *//')
-  [ -z "$priv" ] && { err "sing-box reality-keypair 生成失败"; exit 1; }
+  priv=$(echo "$out" | awk '/PrivateKey/ {print $2}' | tr -d '"')
+  pub=$(echo "$out" | awk '/PublicKey/ {print $2}' | tr -d '"')
+  if [ -z "$priv" ] || [ -z "$pub" ]; then
+    # 个别环境 sing-box generate 会崩溃，退用 Xray 的 x25519（REALITY 本质就是 x25519 密钥对，格式通用）
+    if [ -x "$BIN_DIR/xray" ]; then
+      out=$("$BIN_DIR/xray" x25519 2>/dev/null)
+      priv=$(echo "$out" | awk -F':' '/PrivateKey/ {print $2}' | xargs)
+      pub=$(echo "$out" | awk -F':' '/Password/ {print $2}' | xargs)
+      if [ -z "$pub" ]; then pub=$(echo "$out" | awk -F':' '/Public/ {print $2}' | xargs); fi
+    fi
+  fi
+  if [ -z "$priv" ] || [ -z "$pub" ]; then err "sing-box reality-keypair 生成失败"; exit 1; fi
+  sid=$("$BIN_DIR/sing-box" generate rand --hex 4 2>/dev/null)
+  if [ -z "$sid" ]; then sid=$(rand_hex 4); fi
   state_set SB_REALITY_PRIV "$priv"
   state_set SB_REALITY_PUB "$pub"
-  state_set SB_REALITY_SID "$(rand_hex 4)"
+  state_set SB_REALITY_SID "$sid"
 }
 
-# VLESS ENC 密钥对（Xray vlessenc）：每个 ENC 协议各一份，state 键带协议名后缀
+# VLESS ENC 密钥对：全机共用一对，生成一次并保存，rep 时复用。
+# 解析法：xray vlessenc 输出含多组 decryption/encryption，取第 2 组（sed -n '2p'）。
 gen_enc() {
-  local v="$1" out dec enc
+  if [ -n "$(state_get ENC_DEC)" ]; then return 0; fi
+  local out dec enc
   out=$("$BIN_DIR/xray" vlessenc 2>/dev/null)
-  # vlessenc 输出形如 "decryption": "mlkem768..."，必须取该行的 mlkem 长串（取第一个引号串会拿到键名本身）
-  dec=$(echo "$out" | grep -i 'decryption' | grep -o 'mlkem768[^"]*' | head -n1)
-  enc=$(echo "$out" | grep -i 'encryption' | grep -o 'mlkem768[^"]*' | head -n1)
+  dec=$(echo "$out" | grep '"decryption":' | sed -n '2p' | cut -d' ' -f2- | tr -d '"')
+  enc=$(echo "$out" | grep '"encryption":' | sed -n '2p' | cut -d' ' -f2- | tr -d '"')
   if [ -z "$dec" ] || [ -z "$enc" ]; then
-    # 兜底：取输出中最长的两段 mlkem 串
-    dec=$(echo "$out" | grep -o 'mlkem768[^" ]*' | sed -n '1p')
-    enc=$(echo "$out" | grep -o 'mlkem768[^" ]*' | sed -n '2p')
+    # 兜底：按行取 mlkem 长串
+    dec=$(echo "$out" | grep -i 'decryption' | grep -o 'mlkem768[^"]*' | head -n1)
+    enc=$(echo "$out" | grep -i 'encryption' | grep -o 'mlkem768[^"]*' | head -n1)
   fi
-  [ -z "$dec" ] && { err "xray vlessenc 生成失败（$v）"; exit 1; }
-  state_set "ENC_DEC_$v" "$dec"
-  state_set "ENC_ENC_$v" "$enc"
+  if [ -z "$dec" ] || [ -z "$enc" ]; then err "xray vlessenc 生成失败"; exit 1; fi
+  state_set ENC_DEC "$dec"
+  state_set ENC_ENC "$enc"
 }
 
-# --------------------------- Xray 配置生成 ----------------------------------
-# 全局拼装变量（在 gen_xray_config 里填充）
-XRAY_INBOUNDS=""
-add_xray_inbound() { # $1=一段 inbound JSON
-  if [ -z "$XRAY_INBOUNDS" ]; then XRAY_INBOUNDS="$1"; else XRAY_INBOUNDS="$XRAY_INBOUNDS,$1"; fi
-}
-
-# 取（或生成并保存）某协议的 WS/XHTTP 路径
-proto_path() {
-  local p; p=$(state_get "PATH_$1")
-  if [ -z "$p" ]; then p="/$(rand_hex 4)"; state_set "PATH_$1" "$p"; fi
-  echo "$p"
-}
-
-# TLS 证书准备（vipt/wtpt/xupt/xcpt 共用）：优先真证书（alns），否则自签
-# 输出证书 base 路径（无扩展名），并写入 state TLS_CERT_BASE
-prepare_tls_cert() {
-  local domain base
-  domain="${cdnym:-${agn:-}}"
-  [ -z "$domain" ] && domain="$(get_ipv4)"
-  [ -z "$domain" ] && domain="localhost"
-  state_set TLS_DOMAIN "$domain"
-  if [ "${alns:-}" = "y" ] || [ "${alns:-}" = "1" ]; then
-    if base=$(try_real_cert "$domain"); then
-      state_set TLS_CERT_BASE "$base"; state_set TLS_SELF "0"; echo "$base"; return
-    fi
-    warn "alns 已开启但真证书申请失败（域名 $domain），改用自签证书（客户端需允许不安全连接）"
-  fi
-  state_set TLS_SELF "1"
-  make_self_cert "$domain" "tls"
-  state_set TLS_CERT_BASE "$CERT_DIR/tls"
-  echo "$CERT_DIR/tls"
-}
-
-gen_xray_config() {
-  local uuid_all reym_v priv sid cert_base
-  uuid_all=$(state_get UUID_ALL)
-  reym_v="${reym:-apple.com}"
-  XRAY_INBOUNDS=""
-
-  if var_set vlpt || var_set xhpt; then
-    priv=$(state_get REALITY_PRIV); sid=$(state_get REALITY_SID)
-  fi
-
-  # ---- vlpt: VLESS + TCP(raw) + REALITY + ENC + Vision ----
-  if var_set vlpt; then
-    add_xray_inbound "{
-      \"tag\": \"vlpt\", \"listen\": \"::\", \"port\": $vlpt, \"protocol\": \"vless\",
-      \"settings\": { \"clients\": [ { \"id\": \"$uuid_all\", \"flow\": \"xtls-rprx-vision\" } ], \"decryption\": \"$(state_get ENC_DEC_vlpt)\" },
-      \"streamSettings\": { \"network\": \"raw\", \"security\": \"reality\",
-        \"realitySettings\": { \"show\": false, \"dest\": \"$reym_v:443\", \"xver\": 0,
-          \"serverNames\": [ \"$reym_v\" ], \"privateKey\": \"$priv\", \"shortIds\": [ \"$sid\" ] } },
-      \"sniffing\": { \"enabled\": true, \"destOverride\": [ \"http\", \"tls\" ] } }"
-  fi
-
-  # ---- vwpt: VLESS + WS + ENC ----
-  if var_set vwpt; then
-    add_xray_inbound "{
-      \"tag\": \"vwpt\", \"listen\": \"::\", \"port\": $vwpt, \"protocol\": \"vless\",
-      \"settings\": { \"clients\": [ { \"id\": \"$uuid_all\" } ], \"decryption\": \"$(state_get ENC_DEC_vwpt)\" },
-      \"streamSettings\": { \"network\": \"ws\", \"security\": \"none\",
-        \"wsSettings\": { \"path\": \"$(proto_path vwpt)\" } },
-      \"sniffing\": { \"enabled\": true, \"destOverride\": [ \"http\", \"tls\" ] } }"
-  fi
-
-  # ---- TLS 类协议共用证书 ----
-  if var_set vipt || var_set wtpt || var_set xupt || var_set xcpt; then
-    cert_base=$(prepare_tls_cert)
-  fi
-  local tls_block=""
-  if [ -n "${cert_base:-}" ]; then
-    tls_block="\"security\": \"tls\", \"tlsSettings\": { \"alpn\": [ \"h2\", \"http/1.1\" ],
-      \"certificates\": [ { \"certificateFile\": \"$cert_base.crt\", \"keyFile\": \"$cert_base.key\" } ] }"
-  fi
-
-  # ---- vipt: VLESS + TCP + Vision + TLS ----
-  if var_set vipt; then
-    add_xray_inbound "{
-      \"tag\": \"vipt\", \"listen\": \"::\", \"port\": $vipt, \"protocol\": \"vless\",
-      \"settings\": { \"clients\": [ { \"id\": \"$uuid_all\", \"flow\": \"xtls-rprx-vision\" } ], \"decryption\": \"none\" },
-      \"streamSettings\": { \"network\": \"raw\", $tls_block },
-      \"sniffing\": { \"enabled\": true, \"destOverride\": [ \"http\", \"tls\" ] } }"
-  fi
-
-  # ---- wtpt: VLESS + WS + TLS ----
-  if var_set wtpt; then
-    add_xray_inbound "{
-      \"tag\": \"wtpt\", \"listen\": \"::\", \"port\": $wtpt, \"protocol\": \"vless\",
-      \"settings\": { \"clients\": [ { \"id\": \"$uuid_all\" } ], \"decryption\": \"none\" },
-      \"streamSettings\": { \"network\": \"ws\", $tls_block,
-        \"wsSettings\": { \"path\": \"$(proto_path wtpt)\" } },
-      \"sniffing\": { \"enabled\": true, \"destOverride\": [ \"http\", \"tls\" ] } }"
-  fi
-
-  # ---- xhpt: VLESS + XHTTP + REALITY + ENC ----
-  if var_set xhpt; then
-    add_xray_inbound "{
-      \"tag\": \"xhpt\", \"listen\": \"::\", \"port\": $xhpt, \"protocol\": \"vless\",
-      \"settings\": { \"clients\": [ { \"id\": \"$uuid_all\" } ], \"decryption\": \"$(state_get ENC_DEC_xhpt)\" },
-      \"streamSettings\": { \"network\": \"xhttp\", \"security\": \"reality\",
-        \"realitySettings\": { \"show\": false, \"dest\": \"$reym_v:443\", \"xver\": 0,
-          \"serverNames\": [ \"$reym_v\" ], \"privateKey\": \"$priv\", \"shortIds\": [ \"$sid\" ] },
-        \"xhttpSettings\": { \"path\": \"$(proto_path xhpt)\", \"mode\": \"auto\" } },
-      \"sniffing\": { \"enabled\": true, \"destOverride\": [ \"http\", \"tls\" ] } }"
-  fi
-
-  # ---- vxpt: VLESS + XHTTP + ENC ----
-  if var_set vxpt; then
-    add_xray_inbound "{
-      \"tag\": \"vxpt\", \"listen\": \"::\", \"port\": $vxpt, \"protocol\": \"vless\",
-      \"settings\": { \"clients\": [ { \"id\": \"$uuid_all\" } ], \"decryption\": \"$(state_get ENC_DEC_vxpt)\" },
-      \"streamSettings\": { \"network\": \"xhttp\", \"security\": \"none\",
-        \"xhttpSettings\": { \"path\": \"$(proto_path vxpt)\", \"mode\": \"auto\" } },
-      \"sniffing\": { \"enabled\": true, \"destOverride\": [ \"http\", \"tls\" ] } }"
-  fi
-
-  # ---- xupt: VLESS + XHTTP + TLS（packet-up 模式，UDP 上行） ----
-  if var_set xupt; then
-    add_xray_inbound "{
-      \"tag\": \"xupt\", \"listen\": \"::\", \"port\": $xupt, \"protocol\": \"vless\",
-      \"settings\": { \"clients\": [ { \"id\": \"$uuid_all\" } ], \"decryption\": \"none\" },
-      \"streamSettings\": { \"network\": \"xhttp\", $tls_block,
-        \"xhttpSettings\": { \"path\": \"$(proto_path xupt)\", \"mode\": \"packet-up\" } },
-      \"sniffing\": { \"enabled\": true, \"destOverride\": [ \"http\", \"tls\" ] } }"
-  fi
-
-  # ---- xcpt: VLESS + XHTTP + TLS（auto 模式，TCP/UDP 通吃） ----
-  if var_set xcpt; then
-    add_xray_inbound "{
-      \"tag\": \"xcpt\", \"listen\": \"::\", \"port\": $xcpt, \"protocol\": \"vless\",
-      \"settings\": { \"clients\": [ { \"id\": \"$uuid_all\" } ], \"decryption\": \"none\" },
-      \"streamSettings\": { \"network\": \"xhttp\", $tls_block,
-        \"xhttpSettings\": { \"path\": \"$(proto_path xcpt)\", \"mode\": \"auto\" } },
-      \"sniffing\": { \"enabled\": true, \"destOverride\": [ \"http\", \"tls\" ] } }"
-  fi
-
-  # ---- 出站：直连 / WARP / 屏蔽 ----
-  local outbounds="{\"protocol\": \"freedom\", \"tag\": \"direct\"}"
-  if [ -n "$(state_get WARP_PRIV)" ]; then
-    outbounds="{
-      \"protocol\": \"wireguard\", \"tag\": \"warp\",
-      \"settings\": {
-        \"secretKey\": \"$(state_get WARP_PRIV)\",
-        \"address\": [ \"$(state_get WARP_V4)\", \"$(state_get WARP_V6)\" ],
-        \"peers\": [ { \"publicKey\": \"$(state_get WARP_PUB)\", \"endpoint\": \"engage.cloudflareclient.com:2408\" } ],
-        \"mtu\": 1280 } },$outbounds"
-    # 有 WARP 时默认走 WARP 出站
-    outbounds="$outbounds,{\"protocol\": \"blackhole\", \"tag\": \"block\"}"
-    cat > "$CONF_DIR/xray.json" <<EOF
-{ "log": { "loglevel": "warning" },
-  "inbounds": [ $XRAY_INBOUNDS ],
-  "outbounds": [ $outbounds ],
-  "routing": { "rules": [ { "type": "field", "outboundTag": "warp", "network": "tcp,udp" } ] } }
-EOF
-    return
-  fi
-  outbounds="$outbounds,{\"protocol\": \"blackhole\", \"tag\": \"block\"}"
-  cat > "$CONF_DIR/xray.json" <<EOF
-{ "log": { "loglevel": "warning" },
-  "inbounds": [ $XRAY_INBOUNDS ],
-  "outbounds": [ $outbounds ] }
-EOF
-}
-
-# --------------------------- sing-box 配置生成 -------------------------------
-SB_INBOUNDS=""
-add_sb_inbound() {
-  if [ -z "$SB_INBOUNDS" ]; then SB_INBOUNDS="$1"; else SB_INBOUNDS="$SB_INBOUNDS,$1"; fi
-}
-
-gen_singbox_config() {
-  local uuid_all reym_v
-  uuid_all=$(state_get UUID_ALL)
-  reym_v="${reym:-apple.com}"
-  SB_INBOUNDS=""
-
-  # ---- hypt: Hysteria2（自签证书） ----
-  if var_set hypt; then
-    state_set HY2_SNI "www.bing.com"
-    make_self_cert "www.bing.com" "hy2"
-    add_sb_inbound "{
-      \"type\": \"hysteria2\", \"tag\": \"hypt\", \"listen\": \"::\", \"listen_port\": $hypt,
-      \"users\": [ { \"password\": \"$uuid_all\" } ],
-      \"tls\": { \"enabled\": true, \"server_name\": \"www.bing.com\",
-        \"certificate_path\": \"$CERT_DIR/hy2.crt\", \"key_path\": \"$CERT_DIR/hy2.key\" } }"
-  fi
-
-  # ---- vmpt: VMess + WS ----
-  if var_set vmpt; then
-    add_sb_inbound "{
-      \"type\": \"vmess\", \"tag\": \"vmpt\", \"listen\": \"::\", \"listen_port\": $vmpt,
-      \"users\": [ { \"uuid\": \"$uuid_all\", \"alterId\": 0 } ],
-      \"transport\": { \"type\": \"ws\", \"path\": \"$(proto_path vmpt)\" } }"
-  fi
-
-  # ---- tupt: TUIC（自签证书） ----
-  if var_set tupt; then
-    state_set TUIC_SNI "www.bing.com"
-    make_self_cert "www.bing.com" "tuic"
-    add_sb_inbound "{
-      \"type\": \"tuic\", \"tag\": \"tupt\", \"listen\": \"::\", \"listen_port\": $tupt,
-      \"users\": [ { \"uuid\": \"$uuid_all\", \"password\": \"$uuid_all\" } ],
-      \"congestion_control\": \"bbr\", \"auth_timeout\": \"3s\",
-      \"tls\": { \"enabled\": true, \"server_name\": \"www.bing.com\", \"alpn\": [ \"h3\" ],
-        \"certificate_path\": \"$CERT_DIR/tuic.crt\", \"key_path\": \"$CERT_DIR/tuic.key\" } }"
-  fi
-
-  # ---- anpt: AnyTLS（自签证书） ----
-  if var_set anpt; then
-    state_set AN_SNI "www.bing.com"
-    make_self_cert "www.bing.com" "anytls"
-    add_sb_inbound "{
-      \"type\": \"anytls\", \"tag\": \"anpt\", \"listen\": \"::\", \"listen_port\": $anpt,
-      \"users\": [ { \"name\": \"u\", \"password\": \"$uuid_all\" } ],
-      \"tls\": { \"enabled\": true, \"server_name\": \"www.bing.com\",
-        \"certificate_path\": \"$CERT_DIR/anytls.crt\", \"key_path\": \"$CERT_DIR/anytls.key\" } }"
-  fi
-
-  # ---- arpt: AnyTLS + REALITY ----
-  if var_set arpt; then
-    add_sb_inbound "{
-      \"type\": \"anytls\", \"tag\": \"arpt\", \"listen\": \"::\", \"listen_port\": $arpt,
-      \"users\": [ { \"name\": \"u\", \"password\": \"$uuid_all\" } ],
-      \"tls\": { \"enabled\": true, \"server_name\": \"$reym_v\",
-        \"reality\": { \"enabled\": true,
-          \"handshake\": { \"server\": \"$reym_v\", \"server_port\": 443 },
-          \"private_key\": \"$(state_get SB_REALITY_PRIV)\",
-          \"short_id\": [ \"$(state_get SB_REALITY_SID)\" ] } } }"
-  fi
-
-  # ---- snpt: Snell ----
-  if var_set snpt; then
-    add_sb_inbound "{
-      \"type\": \"snell\", \"tag\": \"snpt\", \"listen\": \"::\", \"listen_port\": $snpt,
-      \"psk\": \"$(state_get SNELL_PSK)\", \"version\": 5 }"
-  fi
-
-  # ---- nvpt: Naiveproxy（自签证书，客户端需允许不安全或用真证书） ----
-  if var_set nvpt; then
-    state_set NV_SNI "www.bing.com"
-    make_self_cert "www.bing.com" "naive"
-    add_sb_inbound "{
-      \"type\": \"naive\", \"tag\": \"nvpt\", \"listen\": \"::\", \"listen_port\": $nvpt,
-      \"users\": [ { \"username\": \"naive\", \"password\": \"$uuid_all\" } ],
-      \"tls\": { \"enabled\": true, \"server_name\": \"www.bing.com\",
-        \"certificate_path\": \"$CERT_DIR/naive.crt\", \"key_path\": \"$CERT_DIR/naive.key\" } }"
-  fi
-
-  # ---- sspt: Shadowsocks-2022 ----
-  if var_set sspt; then
-    add_sb_inbound "{
-      \"type\": \"shadowsocks\", \"tag\": \"sspt\", \"listen\": \"::\", \"listen_port\": $sspt,
-      \"method\": \"2022-blake3-aes-128-gcm\", \"password\": \"$(state_get SS_PWD)\" }"
-  fi
-
-  # ---- sopt: Socks5 ----
-  if var_set sopt; then
-    add_sb_inbound "{
-      \"type\": \"socks\", \"tag\": \"sopt\", \"listen\": \"::\", \"listen_port\": $sopt,
-      \"users\": [ { \"username\": \"$(state_get SOCKS_USER)\", \"password\": \"$(state_get SOCKS_PASS)\" } ] }"
-  fi
-
-  # ---- 出站与路由：直连或 WARP ----
-  if [ -n "$(state_get WARP_PRIV)" ]; then
-    cat > "$CONF_DIR/sing-box.json" <<EOF
-{ "log": { "level": "warn", "timestamp": true },
-  "inbounds": [ $SB_INBOUNDS ],
-  "outbounds": [ { "type": "direct", "tag": "direct" } ],
-  "endpoints": [ {
-    "type": "wireguard", "tag": "warp", "mtu": 1280,
-    "address": [ "$(state_get WARP_V4)", "$(state_get WARP_V6)" ],
-    "private_key": "$(state_get WARP_PRIV)",
-    "peers": [ { "address": "engage.cloudflareclient.com", "port": 2408,
-      "public_key": "$(state_get WARP_PUB)",
-      "allowed_ips": [ "0.0.0.0/0", "::/0" ], "reserved": [ $(state_get WARP_RESERVED) ] } ] } ],
-  "route": { "final": "warp" } }
-EOF
-  else
-    cat > "$CONF_DIR/sing-box.json" <<EOF
-{ "log": { "level": "warn", "timestamp": true },
-  "inbounds": [ $SB_INBOUNDS ],
-  "outbounds": [ { "type": "direct", "tag": "direct" } ],
-  "route": { "final": "direct" } }
-EOF
-  fi
+# Shadowsocks-2022 密钥（生成一次并保存）
+gen_ss_key() {
+  if [ -n "$(state_get SS_PWD)" ]; then return 0; fi
+  local k
+  k=$("$BIN_DIR/sing-box" generate rand 16 --base64 2>/dev/null | tr -d '\n')
+  if [ -z "$k" ]; then k=$(rand_b64 16); fi
+  state_set SS_PWD "$k"
 }
 
 # --------------------------- WARP 出口（可选） -------------------------------
-# warp 变量非空且不为 no 时启用：向 Cloudflare 免费注册一个 WARP 设备，
+# warp 变量非空且不为 no 时启用：自己向 ARGO 注册一个 WARP 设备，
 # 拿到 WireGuard 参数后作为双内核的默认出口。注册失败则提醒并按直连继续。
 setup_warp() {
-  [ -z "${warp:-}" ] && return 0
-  [ "$warp" = "no" ] && return 0
+  if [ -z "${warp:-}" ] || [ "$warp" = "no" ]; then return 0; fi
   if [ -n "$(state_get WARP_PRIV)" ]; then info "WARP 已注册过，继续使用"; return 0; fi
   info "正在注册 ARGO WARP 出口……"
-  local out priv pub resp cfg pub2 v4 v6 cid r1 r2 r3
+  local out priv pub resp cfg pub2 v4 v6 cid
   out=$("$BIN_DIR/sing-box" generate wg-keypair 2>/dev/null)
   priv=$(echo "$out" | grep -i 'private' | sed 's/.*[:：] *//')
   pub=$(echo "$out" | grep -i 'public' | sed 's/.*[:：] *//')
@@ -724,11 +550,13 @@ setup_warp() {
   cid=$(echo "$resp" | grep -o '"client_id":"[^"]*"' | head -n1 | sed 's/.*:"//; s/"//')
   if [ -z "$pub2" ] || [ -z "$v4" ]; then warn "WARP 注册失败（网络或接口变化），本次按直连出站"; return 0; fi
   # client_id 是 base64 的 3 字节 reserved 值
-  r1=0; r2=0; r3=0
+  local r1=0 r2=0 r3=0 bytes
   if [ -n "$cid" ]; then
-    local bytes; bytes=$(echo "$cid" | base64 -d 2>/dev/null | od -An -tu1 | tr -s ' ')
+    bytes=$(echo "$cid" | base64 -d 2>/dev/null | od -An -tu1 | tr -s ' ')
     r1=$(echo $bytes | cut -d' ' -f1); r2=$(echo $bytes | cut -d' ' -f2); r3=$(echo $bytes | cut -d' ' -f3)
-    [ -z "$r1" ] && r1=0; [ -z "$r2" ] && r2=0; [ -z "$r3" ] && r3=0
+    if [ -z "$r1" ]; then r1=0; fi
+    if [ -z "$r2" ]; then r2=0; fi
+    if [ -z "$r3" ]; then r3=0; fi
   fi
   state_set WARP_PRIV "$priv"
   state_set WARP_PUB "$pub2"
@@ -736,6 +564,477 @@ setup_warp() {
   state_set WARP_V6 "$v6/128"
   state_set WARP_RESERVED "$r1, $r2, $r3"
   c_green "WARP 出口注册成功"
+}
+
+# --------------------------- 配置生成 ---------------------------------------
+# WS/XHTTP 路径：由 UUID 派生（<uuid>-vw 等），配置与链接共用同一规则
+ppath() { echo "$(state_get UUID_ALL)-$1"; }
+
+# Xray 配置：逐个 inbound 追加进文件，最后去掉末尾逗号再补出站（参考成熟做法）
+gen_xray_config() {
+  local f="$CONF_DIR/xray.json"
+  local uuid_all reym_v dec priv sid cert key
+  uuid_all=$(state_get UUID_ALL)
+  reym_v="${reym:-apple.com}"
+  dec=$(state_get ENC_DEC)
+  priv=$(state_get REALITY_PRIV)
+  sid=$(state_get REALITY_SID)
+  cert=$(state_get TLS_CERT)
+  key=$(state_get TLS_KEY)
+  mkdir -p "$CONF_DIR"
+  cat > "$f" <<EOF
+{
+  "log": { "loglevel": "warning" },
+  "inbounds": [
+EOF
+
+  if var_set vlpt; then
+    cat >> "$f" <<EOF
+    {
+      "tag": "vlpt",
+      "listen": "::",
+      "port": $vlpt,
+      "protocol": "vless",
+      "settings": {
+        "clients": [ { "id": "$uuid_all", "flow": "xtls-rprx-vision" } ],
+        "decryption": "$dec"
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "reality",
+        "realitySettings": {
+          "fingerprint": "chrome",
+          "dest": "$reym_v:443",
+          "serverNames": [ "$reym_v" ],
+          "privateKey": "$priv",
+          "shortIds": [ "$sid" ]
+        }
+      },
+      "sniffing": { "enabled": true, "destOverride": [ "http", "tls", "quic" ], "metadataOnly": false }
+    },
+EOF
+  fi
+
+  if var_set vwpt; then
+    cat >> "$f" <<EOF
+    {
+      "tag": "vwpt",
+      "listen": "::",
+      "port": $vwpt,
+      "protocol": "vless",
+      "settings": {
+        "clients": [ { "id": "$uuid_all", "flow": "xtls-rprx-vision" } ],
+        "decryption": "$dec"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "wsSettings": { "path": "$(ppath vw)" }
+      },
+      "sniffing": { "enabled": true, "destOverride": [ "http", "tls", "quic" ], "metadataOnly": false }
+    },
+EOF
+  fi
+
+  if var_set vipt; then
+    cat >> "$f" <<EOF
+    {
+      "tag": "vipt",
+      "listen": "::",
+      "port": $vipt,
+      "protocol": "vless",
+      "settings": {
+        "clients": [ { "id": "$uuid_all", "flow": "xtls-rprx-vision" } ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "tls",
+        "tlsSettings": {
+          "alpn": [ "h2", "http/1.1" ],
+          "certificates": [ { "certificateFile": "$cert", "keyFile": "$key" } ]
+        }
+      },
+      "sniffing": { "enabled": true, "destOverride": [ "http", "tls", "quic" ], "metadataOnly": false }
+    },
+EOF
+  fi
+
+  if var_set wtpt; then
+    cat >> "$f" <<EOF
+    {
+      "tag": "wtpt",
+      "listen": "::",
+      "port": $wtpt,
+      "protocol": "vless",
+      "settings": {
+        "clients": [ { "id": "$uuid_all" } ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "security": "tls",
+        "tlsSettings": {
+          "alpn": [ "h2", "http/1.1" ],
+          "certificates": [ { "certificateFile": "$cert", "keyFile": "$key" } ]
+        },
+        "wsSettings": { "path": "$(ppath wt)" }
+      },
+      "sniffing": { "enabled": true, "destOverride": [ "http", "tls", "quic" ], "metadataOnly": false }
+    },
+EOF
+  fi
+
+  if var_set xhpt; then
+    cat >> "$f" <<EOF
+    {
+      "tag": "xhpt",
+      "listen": "::",
+      "port": $xhpt,
+      "protocol": "vless",
+      "settings": {
+        "clients": [ { "id": "$uuid_all", "flow": "xtls-rprx-vision" } ],
+        "decryption": "$dec"
+      },
+      "streamSettings": {
+        "network": "xhttp",
+        "security": "reality",
+        "realitySettings": {
+          "fingerprint": "chrome",
+          "target": "$reym_v:443",
+          "serverNames": [ "$reym_v" ],
+          "privateKey": "$priv",
+          "shortIds": [ "$sid" ]
+        },
+        "xhttpSettings": { "host": "", "path": "$(ppath xh)", "mode": "auto" }
+      },
+      "sniffing": { "enabled": true, "destOverride": [ "http", "tls", "quic" ], "metadataOnly": false }
+    },
+EOF
+  fi
+
+  if var_set vxpt; then
+    cat >> "$f" <<EOF
+    {
+      "tag": "vxpt",
+      "listen": "::",
+      "port": $vxpt,
+      "protocol": "vless",
+      "settings": {
+        "clients": [ { "id": "$uuid_all", "flow": "xtls-rprx-vision" } ],
+        "decryption": "$dec"
+      },
+      "streamSettings": {
+        "network": "xhttp",
+        "xhttpSettings": { "host": "", "path": "$(ppath vx)", "mode": "auto" }
+      },
+      "sniffing": { "enabled": true, "destOverride": [ "http", "tls", "quic" ], "metadataOnly": false }
+    },
+EOF
+  fi
+
+  if var_set xupt; then
+    cat >> "$f" <<EOF
+    {
+      "tag": "xupt",
+      "listen": "::",
+      "port": $xupt,
+      "protocol": "vless",
+      "settings": {
+        "clients": [ { "id": "$uuid_all" } ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "xhttp",
+        "security": "tls",
+        "tlsSettings": {
+          "alpn": [ "h3" ],
+          "certificates": [ { "certificateFile": "$cert", "keyFile": "$key" } ]
+        },
+        "xhttpSettings": { "mode": "auto", "path": "$(ppath xu)" }
+      },
+      "sniffing": { "enabled": true, "destOverride": [ "http", "tls", "quic" ], "metadataOnly": false }
+    },
+EOF
+  fi
+
+  if var_set xcpt; then
+    cat >> "$f" <<EOF
+    {
+      "tag": "xcpt",
+      "listen": "::",
+      "port": $xcpt,
+      "protocol": "vless",
+      "settings": {
+        "clients": [ { "id": "$uuid_all" } ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "xhttp",
+        "security": "tls",
+        "tlsSettings": {
+          "alpn": [ "h2", "http/1.1" ],
+          "certificates": [ { "certificateFile": "$cert", "keyFile": "$key" } ]
+        },
+        "xhttpSettings": { "mode": "auto", "path": "$(ppath xc)" }
+      },
+      "sniffing": { "enabled": true, "destOverride": [ "http", "tls", "quic" ], "metadataOnly": false }
+    },
+EOF
+  fi
+
+  # 去掉最后一个 inbound 的尾逗号，补上出站与路由
+  sed -i '${s/,\s*$//}' "$f"
+  if [ -n "$(state_get WARP_PRIV)" ]; then
+    cat >> "$f" <<EOF
+  ],
+  "outbounds": [
+    {
+      "protocol": "freedom",
+      "tag": "direct",
+      "streamSettings": { "sockopt": { "domainStrategy": "$XDOM" } }
+    },
+    {
+      "protocol": "wireguard",
+      "tag": "warp",
+      "settings": {
+        "secretKey": "$(state_get WARP_PRIV)",
+        "address": [ "$(state_get WARP_V4)", "$(state_get WARP_V6)" ],
+        "peers": [ { "publicKey": "$(state_get WARP_PUB)", "endpoint": "engage.cloudflareclient.com:2408" } ],
+        "mtu": 1280
+      }
+    },
+    { "protocol": "blackhole", "tag": "block" }
+  ],
+  "routing": {
+    "domainStrategy": "IPOnDemand",
+    "rules": [ { "type": "field", "network": "tcp,udp", "outboundTag": "warp" } ]
+  }
+}
+EOF
+  else
+    cat >> "$f" <<EOF
+  ],
+  "outbounds": [
+    {
+      "protocol": "freedom",
+      "tag": "direct",
+      "streamSettings": { "sockopt": { "domainStrategy": "$XDOM" } }
+    },
+    { "protocol": "blackhole", "tag": "block" }
+  ]
+}
+EOF
+  fi
+}
+
+# sing-box 配置：同样逐个 inbound 追加后收尾
+gen_singbox_config() {
+  local f="$CONF_DIR/sing-box.json"
+  local uuid_all reym_v cert key
+  uuid_all=$(state_get UUID_ALL)
+  reym_v="${reym:-apple.com}"
+  cert=$(state_get TLS_CERT)
+  key=$(state_get TLS_KEY)
+  mkdir -p "$CONF_DIR"
+  cat > "$f" <<EOF
+{
+  "log": { "disabled": false, "level": "info", "timestamp": true },
+  "inbounds": [
+EOF
+
+  if var_set hypt; then
+    cat >> "$f" <<EOF
+    {
+      "type": "hysteria2",
+      "tag": "hypt",
+      "listen": "::",
+      "listen_port": $hypt,
+      "users": [ { "password": "$uuid_all" } ],
+      "ignore_client_bandwidth": false,
+      "tls": {
+        "enabled": true,
+        "alpn": [ "h3" ],
+        "certificate_path": "$cert",
+        "key_path": "$key"
+      }
+    },
+EOF
+  fi
+
+  if var_set tupt; then
+    cat >> "$f" <<EOF
+    {
+      "type": "tuic",
+      "tag": "tupt",
+      "listen": "::",
+      "listen_port": $tupt,
+      "users": [ { "uuid": "$uuid_all", "password": "$uuid_all" } ],
+      "congestion_control": "bbr",
+      "tls": {
+        "enabled": true,
+        "alpn": [ "h3" ],
+        "certificate_path": "$cert",
+        "key_path": "$key"
+      }
+    },
+EOF
+  fi
+
+  if var_set anpt; then
+    cat >> "$f" <<EOF
+    {
+      "type": "anytls",
+      "tag": "anpt",
+      "listen": "::",
+      "listen_port": $anpt,
+      "users": [ { "password": "$uuid_all" } ],
+      "padding_scheme": [],
+      "tls": {
+        "enabled": true,
+        "certificate_path": "$cert",
+        "key_path": "$key"
+      }
+    },
+EOF
+  fi
+
+  if var_set arpt; then
+    cat >> "$f" <<EOF
+    {
+      "type": "anytls",
+      "tag": "arpt",
+      "listen": "::",
+      "listen_port": $arpt,
+      "users": [ { "password": "$uuid_all" } ],
+      "padding_scheme": [],
+      "tls": {
+        "enabled": true,
+        "server_name": "$reym_v",
+        "reality": {
+          "enabled": true,
+          "handshake": { "server": "$reym_v", "server_port": 443 },
+          "private_key": "$(state_get SB_REALITY_PRIV)",
+          "short_id": [ "$(state_get SB_REALITY_SID)" ]
+        }
+      }
+    },
+EOF
+  fi
+
+  if var_set snpt; then
+    cat >> "$f" <<EOF
+    {
+      "type": "snell",
+      "tag": "snpt",
+      "listen": "::",
+      "listen_port": $snpt,
+      "version": 6,
+      "psk": "$uuid_all",
+      "mode": "default"
+    },
+EOF
+  fi
+
+  if var_set nvpt; then
+    cat >> "$f" <<EOF
+    {
+      "type": "naive",
+      "tag": "nvpt",
+      "listen": "::",
+      "listen_port": $nvpt,
+      "users": [ { "username": "$uuid_all", "password": "$uuid_all" } ],
+      "tls": {
+        "enabled": true,
+        "certificate_path": "$cert",
+        "key_path": "$key"
+      }
+    },
+EOF
+  fi
+
+  if var_set sspt; then
+    cat >> "$f" <<EOF
+    {
+      "type": "shadowsocks",
+      "tag": "sspt",
+      "listen": "::",
+      "listen_port": $sspt,
+      "method": "2022-blake3-aes-128-gcm",
+      "password": "$(state_get SS_PWD)"
+    },
+EOF
+  fi
+
+  if var_set vmpt; then
+    cat >> "$f" <<EOF
+    {
+      "type": "vmess",
+      "tag": "vmpt",
+      "listen": "::",
+      "listen_port": $vmpt,
+      "users": [ { "uuid": "$uuid_all", "alterId": 0 } ],
+      "transport": {
+        "type": "ws",
+        "path": "$(ppath vm)",
+        "max_early_data": 2048,
+        "early_data_header_name": "Sec-WebSocket-Protocol"
+      }
+    },
+EOF
+  fi
+
+  if var_set sopt; then
+    cat >> "$f" <<EOF
+    {
+      "type": "socks",
+      "tag": "sopt",
+      "listen": "::",
+      "listen_port": $sopt,
+      "users": [ { "username": "$uuid_all", "password": "$uuid_all" } ]
+    },
+EOF
+  fi
+
+  sed -i '${s/,\s*$//}' "$f"
+  if [ -n "$(state_get WARP_PRIV)" ]; then
+    cat >> "$f" <<EOF
+  ],
+  "outbounds": [ { "type": "direct", "tag": "direct" } ],
+  "endpoints": [
+    {
+      "type": "wireguard",
+      "tag": "warp",
+      "mtu": 1280,
+      "address": [ "$(state_get WARP_V4)", "$(state_get WARP_V6)" ],
+      "private_key": "$(state_get WARP_PRIV)",
+      "peers": [
+        {
+          "address": "engage.cloudflareclient.com",
+          "port": 2408,
+          "public_key": "$(state_get WARP_PUB)",
+          "allowed_ips": [ "0.0.0.0/0", "::/0" ],
+          "reserved": [ $(state_get WARP_RESERVED) ]
+        }
+      ]
+    }
+  ],
+  "route": {
+    "rules": [ { "action": "sniff" }, { "action": "resolve", "strategy": "$SBSTRAT" } ],
+    "final": "warp"
+  }
+}
+EOF
+  else
+    cat >> "$f" <<EOF
+  ],
+  "outbounds": [ { "type": "direct", "tag": "direct" } ],
+  "route": {
+    "rules": [ { "action": "sniff" }, { "action": "resolve", "strategy": "$SBSTRAT" } ],
+    "final": "direct"
+  }
+}
+EOF
+  fi
 }
 
 # ------------------------------ 服务管理 ------------------------------------
@@ -782,23 +1081,42 @@ stop_service() {
     kill "$(cat "$AGSX_DIR/$name.pid")" >/dev/null 2>&1
     rm -f "$AGSX_DIR/$name.pid"
   fi
-  # 兜底：按二进制名清残留进程（仅限本脚本的数据目录路径）
+  # 兜底：按二进制名清残留进程（仅限本脚本数据目录下的二进制）
   local binpat="$name"
-  [ "$name" = "singbox" ] && binpat="sing-box"
-  [ "$name" = "argo" ] && binpat="cloudflared"
-  [ "$name" = "sub" ] && binpat="http.server"
+  case "$name" in
+    singbox) binpat="sing-box" ;;
+    argo) binpat="cloudflared" ;;
+    sub) binpat="http.server" ;;
+  esac
   pkill -f "$BIN_DIR/.*$binpat" >/dev/null 2>&1 || true
-  [ "$name" = "sub" ] && pkill -f "http.server" >/dev/null 2>&1 || true
+  if [ "$name" = "sub" ]; then pkill -f "http.server $subpt" >/dev/null 2>&1 || true; fi
 }
 
 restart_service() {
   local name="$1"
   case "$name" in
-    xray)    has_proto_of_core xray    && start_service xray "$BIN_DIR/xray run -c $CONF_DIR/xray.json" ;;
-    singbox) has_proto_of_core singbox && start_service singbox "$BIN_DIR/sing-box run -c $CONF_DIR/sing-box.json" ;;
-    argo)    var_set argo && start_argo ;;
-    sub)     var_set sub && start_sub ;;
+    xray)    if has_proto_of_core xray; then start_service xray "$BIN_DIR/xray run -c $CONF_DIR/xray.json"; fi ;;
+    singbox) if has_proto_of_core singbox; then start_service singbox "$BIN_DIR/sing-box run -c $CONF_DIR/sing-box.json"; fi ;;
+    argo)    if var_set argo; then start_argo; fi ;;
+    sub)     if var_set sub; then start_sub; fi ;;
   esac
+}
+
+# 服务是否在运行（systemd 看 is-active，无 systemd 看 pid/进程）
+svc_running() { # $1=服务名
+  local name="$1" binpat="$1"
+  case "$name" in
+    singbox) binpat="sing-box" ;;
+    argo) binpat="cloudflared" ;;
+    sub) binpat="http.server" ;;
+  esac
+  if [ "$HAS_SYSTEMD" = "1" ]; then
+    if systemctl is-active --quiet "$(svc_name "$name")" 2>/dev/null; then return 0; fi
+  fi
+  if [ -f "$AGSX_DIR/$name.pid" ]; then
+    if kill -0 "$(cat "$AGSX_DIR/$name.pid")" 2>/dev/null; then return 0; fi
+  fi
+  pgrep -f "$BIN_DIR/.*$binpat" >/dev/null 2>&1
 }
 
 # 是否有属于某内核的已启用协议
@@ -811,60 +1129,98 @@ has_proto_of_core() {
 }
 
 # ------------------------------ Argo 隧道 -----------------------------------
-# argo 变量：y=默认让 vwpt 走隧道；也可填协议变量名（如 vxpt）指定哪个协议走
+# argo 变量：y=默认主协议 vwpt；也可直接填主协议名 vmpt / vwpt / vxpt
 argo_target() {
   case "${argo:-}" in
     y|yes|true|1) echo "vwpt" ;;
-    *) echo "${argo:-vwpt}" ;;
+    *) echo "${argo:-}" ;;
   esac
 }
 
 start_argo() {
-  var_set argo || return 0
-  install_cloudflared
-  local target port proto_flag=""
+  if ! var_set argo; then return 0; fi
+  local target port proto_flag domain i
   target=$(argo_target)
+  case "$target" in
+    vmpt|vwpt|vxpt) : ;;
+    *)
+      warn "argo 目标 $target 不是可走隧道的协议（只能是 vmpt / vwpt / vxpt），跳过隧道"
+      state_set ARGO_DOMAIN ""
+      state_set ARGO_TARGET ""
+      return 0
+      ;;
+  esac
+  if ! var_set "$target"; then
+    warn "Argo 主协议 $target 未启用，跳过隧道"
+    state_set ARGO_DOMAIN ""
+    state_set ARGO_TARGET ""
+    return 0
+  fi
+  # 硬性规则：vxpt 的隧道仅支持固定隧道——没给 Token 时明确警告并跳过，
+  # 不去申请临时隧道（直连链接不受影响，照常生成）
+  if [ "$target" = "vxpt" ] && [ -z "${agk:-}" ]; then
+    warn "Vless-xhttp-enc 的 Argo 隧道仅支持固定隧道，请填入固定隧道域名与 Token"
+    state_set ARGO_DOMAIN ""
+    state_set ARGO_TARGET ""
+    return 0
+  fi
+
+  echo ""
+  echo "=========启用Cloudflared-argo内核========="
+  echo "############################################################"
+  install_cloudflared
   port=$(var_val "$target")
-  if [ -z "$port" ]; then warn "Argo 目标协议 $target 未启用，跳过隧道"; return 0; fi
-  [ "${agqc:-}" = "udp" ] && proto_flag="--protocol quic" || proto_flag="--protocol http2"
+  proto_flag="--protocol http2"
+  case "${agqc:-}" in
+    udp|quic) proto_flag="--protocol quic" ;;
+  esac
+  state_set ARGO_TARGET "$target"
 
   if [ -n "${agk:-}" ]; then
     # 固定隧道：Token 运行，域名用 agn
     state_set ARGO_DOMAIN "${agn:-}"
-    state_set ARGO_TARGET "$target"
-    start_service argo "$BIN_DIR/cloudflared tunnel --no-autoupdate $proto_flag run --token $agk"
-    info "Argo 固定隧道已启动（域名：${agn:-未填}）"
+    if [ -z "${agn:-}" ]; then
+      warn "固定隧道已启动，但未填域名（agn），隧道链接将无法生成"
+    fi
+    start_service argo "$BIN_DIR/cloudflared tunnel --no-autoupdate --edge-ip-version auto $proto_flag run --token $agk"
+    info "Argo 固定隧道已启动（主协议：$(proto_name "$target")，域名：${agn:-未填}）"
   else
-    # 临时隧道：后台运行并从日志抓 trycloudflare 域名
+    # 临时隧道：后台运行，每秒从日志捞一次 trycloudflare 域名，最多等 30 秒
+    info "申请Argo临时隧道中……请稍等"
     stop_service argo >/dev/null 2>&1
-    nohup "$BIN_DIR/cloudflared" tunnel --no-autoupdate $proto_flag \
+    nohup "$BIN_DIR/cloudflared" tunnel --no-autoupdate --edge-ip-version auto $proto_flag \
       --url "http://localhost:$port" > "$AGSX_DIR/argo.log" 2>&1 &
     echo $! > "$AGSX_DIR/argo.pid"
-    local i domain=""
+    domain=""
     for i in $(seq 1 30); do
       sleep 1
-      domain=$(grep -ao 'https://[a-z0-9-]*\.trycloudflare\.com' "$AGSX_DIR/argo.log" 2>/dev/null | head -n1 | sed 's|https://||')
-      [ -n "$domain" ] && break
+      domain=$(grep -ao 'https://[a-z0-9-]*\.trycloudflare\.com' "$AGSX_DIR/argo.log" 2>/dev/null | grep -av 'api\.trycloudflare\.com' | head -n1 | sed 's|https://||')
+      if [ -n "$domain" ]; then break; fi
     done
     if [ -n "$domain" ]; then
       state_set ARGO_DOMAIN "$domain"
-      state_set ARGO_TARGET "$target"
       info "Argo 临时隧道已建立：$domain"
     else
-      warn "Argo 临时隧道申请失败或超时（可能被 ARGO 限流 429），该协议暂时只有直连链接"
+      warn "Argo 临时隧道申请失败或超时（可能被 ARGO 限流 429），节点暂时只有直连链接"
       state_set ARGO_DOMAIN ""
     fi
   fi
 }
 
 # ------------------------------ 订阅服务 ------------------------------------
+# 订阅 token：subid 指定 > 默认用 UUID（与节点密码一致，好记）
+sub_token() {
+  if [ -n "${subid:-}" ]; then echo "$subid"; else state_get UUID_ALL; fi
+}
+
 start_sub() {
-  var_set sub || return 0
-  local subdir="$AGSX_DIR/subroot"
+  if ! var_set sub; then return 0; fi
+  local subdir="$AGSX_DIR/subroot" token
+  token=$(sub_token)
   mkdir -p "$subdir"
-  # 订阅内容 = 全部链接 base64；文件名就是 subid（订阅密码）
-  build_all_links | base64 -w0 > "$subdir/${subid:-all}"
-  echo "" >> "$subdir/${subid:-all}"
+  # 订阅内容 = 全部链接（直连 + 隧道）拼成的聚合订阅，base64 编码
+  build_all_links | base64 -w0 > "$subdir/$token"
+  echo "" >> "$subdir/$token"
   if command -v python3 >/dev/null 2>&1; then
     start_service sub "python3 -m http.server $subpt --directory $subdir --bind ::"
     info "订阅服务已启动（端口 $subpt）"
@@ -872,18 +1228,18 @@ start_sub() {
     start_service sub "busybox httpd -f -p $subpt -h $subdir"
     info "订阅服务已启动（端口 $subpt）"
   else
-    warn "没有 python3/busybox，订阅服务无法启动；订阅内容已生成在 $subdir/${subid:-all}"
+    warn "没有 python3/busybox，订阅服务无法启动；订阅内容已生成在 $subdir/$token"
   fi
 }
 
 sub_url() {
   local addr; addr=$(server_addr)
-  [ -n "$addr" ] && echo "http://$addr:$subpt/${subid:-all}"
+  if [ -n "$addr" ]; then echo "http://$addr:$subpt/$(sub_token)"; fi
 }
 
 # --------------------------- 防火墙与端口跳跃 --------------------------------
 open_all_ports() { # oap=y：开放所有端口（危险，仅容器机等特殊环境用）
-  [ "${oap:-}" = "y" ] || return 0
+  if [ "${oap:-}" != "y" ]; then return 0; fi
   warn "oap 已开启：正在开放所有端口（普通机器不建议，风险自负）"
   if command -v ufw >/dev/null 2>&1; then
     ufw allow 1:65535/tcp >/dev/null 2>&1
@@ -894,20 +1250,40 @@ open_all_ports() { # oap=y：开放所有端口（危险，仅容器机等特殊
   fi
 }
 
-setup_hy2_hop() { # hyjpt：Hy2 端口跳跃（iptables 把一段 UDP 端口转发到 Hy2 端口）
-  var_set hypt || return 0
-  [ -z "${hyjpt:-}" ] && return 0
-  local range="$hyjpt"
-  [ "$range" = "y" ] && range="20000-30000"
-  state_set HY2_HOP "$range"
-  if command -v iptables >/dev/null 2>&1; then
-    iptables -t nat -C PREROUTING -p udp --dport "$range" -j REDIRECT --to-ports "$hypt" 2>/dev/null \
-      || iptables -t nat -A PREROUTING -p udp --dport "$range" -j REDIRECT --to-ports "$hypt" 2>/dev/null \
-      || warn "端口跳跃规则添加失败（缺 iptables 权限），链接仍可用（不带跳跃）"
-    ip6tables -t nat -A PREROUTING -p udp --dport "$range" -j REDIRECT --to-ports "$hypt" 2>/dev/null || true
-  else
-    warn "没有 iptables，端口跳跃未生效"
-  fi
+# hyjpt：Hy2 端口跳跃。y=默认段 20000-30000；也可填一段或多段（空格/逗号分隔）
+setup_hy2_hop() {
+  if ! var_set hypt; then return 0; fi
+  if [ -z "${hyjpt:-}" ]; then return 0; fi
+  local ranges="$hyjpt" disp="" r
+  if [ "$ranges" = "y" ]; then ranges="20000-30000"; fi
+  ranges=$(echo "$ranges" | tr ',' ' ')
+  for r in $ranges; do
+    r=$(echo "$r" | tr ':' '-')
+    if [ -z "$r" ]; then continue; fi
+    if [ -n "$disp" ]; then disp="$disp,$r"; else disp="$r"; fi
+    if command -v iptables >/dev/null 2>&1; then
+      iptables -t nat -C PREROUTING -p udp --dport "$r" -j DNAT --to-destination ":$hypt" 2>/dev/null \
+        || iptables -t nat -A PREROUTING -p udp --dport "$r" -j DNAT --to-destination ":$hypt" 2>/dev/null \
+        || warn "端口跳跃规则添加失败（$r），链接仍可用（不带跳跃）"
+      ip6tables -t nat -C PREROUTING -p udp --dport "$r" -j DNAT --to-destination ":$hypt" 2>/dev/null \
+        || ip6tables -t nat -A PREROUTING -p udp --dport "$r" -j DNAT --to-destination ":$hypt" 2>/dev/null || true
+    else
+      warn "没有 iptables，端口跳跃未生效"
+    fi
+  done
+  if [ -n "$disp" ]; then state_set HY2_HOP "$disp"; fi
+}
+
+# 删除端口跳跃规则（del 时用）
+remove_hy2_hop() {
+  local hops r
+  hops=$(state_get HY2_HOP)
+  if [ -z "$hops" ]; then return 0; fi
+  if ! command -v iptables >/dev/null 2>&1; then return 0; fi
+  for r in $(echo "$hops" | tr ',' ' '); do
+    iptables -t nat -D PREROUTING -p udp --dport "$r" -j DNAT --to-destination ":${hypt:-0}" 2>/dev/null || true
+    ip6tables -t nat -D PREROUTING -p udp --dport "$r" -j DNAT --to-destination ":${hypt:-0}" 2>/dev/null || true
+  done
 }
 
 # ------------------------------ 链接拼装 ------------------------------------
@@ -915,297 +1291,420 @@ node_tag() { # 节点显示名：前缀-协议名
 echo "${name:+${name}-}$(proto_name "$1")"
 }
 
-# 为单个协议生成分享链接（依赖 vars + state 已加载）
+# VMess 链接的 JSON 拼装（单引号格式串，避免引号嵌套出错）
+vmess_link() { # $1=ps $2=add $3=port $4=uuid $5=host $6=path $7=tls $8=sni
+local j
+j=$(printf '{"v":"2","ps":"%s","add":"%s","port":"%s","id":"%s","aid":"0","scy":"auto","net":"ws","type":"none","host":"%s","path":"%s","tls":"%s","sni":"%s"}' \
+"$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8")
+echo "vmess://$(printf '%s' "$j" | base64 -w0)"
+}
+
+# 为单个协议生成直连分享链接（每个被选中的协议都必须有一条）
 build_link_for() {
-local v="$1" addr uuid_all reym_v tag
+local v="$1" addr uuid_all reym_v tag enc pub sid tlsd self self_tls hop
 addr=$(server_addr)
 uuid_all=$(state_get UUID_ALL)
 reym_v="${reym:-apple.com}"
-tag=$(urlenc "$(node_tag "$v")")
-local argo_domain; argo_domain=$(state_get ARGO_DOMAIN)
-local argo_tgt; argo_tgt=$(state_get ARGO_TARGET)
-local self_tls=""; [ "$(state_get TLS_SELF)" = "1" ] && self_tls="&allowInsecure=1"
+tag=$(node_tag "$v")
+enc=$(state_get ENC_ENC)
+pub=$(state_get REALITY_PUB)
+sid=$(state_get REALITY_SID)
+tlsd=$(state_get TLS_DOMAIN)
+self=$(state_get TLS_SELF)
+self_tls=""
+if [ "$self" = "1" ]; then self_tls="&allowInsecure=1"; fi
 
 case "$v" in
 vlpt)
-echo "vless://$uuid_all@$addr:$vlpt?encryption=$(urlenc "$(state_get ENC_ENC_vlpt)")&flow=xtls-rprx-vision&security=reality&sni=$reym_v&fp=chrome&pbk=$(state_get REALITY_PUB)&sid=$(state_get REALITY_SID)&type=tcp&spx=%2F#$tag";;
+echo "vless://$uuid_all@$addr:$vlpt?encryption=$enc&flow=xtls-rprx-vision&security=reality&sni=$reym_v&fp=chrome&pbk=$pub&sid=$sid&type=tcp&spx=%2F#$tag";;
 vwpt)
-if [ "$argo_tgt" = "vwpt" ] && [ -n "$argo_domain" ]; then
-echo "vless://$uuid_all@$argo_domain:443?encryption=$(urlenc "$(state_get ENC_ENC_vwpt)")&security=tls&sni=$argo_domain&fp=chrome&type=ws&host=$argo_domain&path=$(urlenc "$(state_get PATH_vwpt)")#$tag"
-else
-echo "vless://$uuid_all@$addr:$vwpt?encryption=$(urlenc "$(state_get ENC_ENC_vwpt)")&security=none&type=ws&path=$(urlenc "$(state_get PATH_vwpt)")#$tag"
-fi;;
+echo "vless://$uuid_all@$addr:$vwpt?encryption=$enc&flow=xtls-rprx-vision&type=ws&path=$(ppath vw)#$tag";;
 vipt)
-echo "vless://$uuid_all@$addr:$vipt?flow=xtls-rprx-vision&security=tls&sni=$(state_get TLS_DOMAIN)&type=tcp$self_tls#$tag";;
+echo "vless://$uuid_all@$addr:$vipt?flow=xtls-rprx-vision&security=tls&sni=$tlsd&type=tcp$self_tls#$tag";;
 wtpt)
 if [ -n "${cfip:-}" ]; then
-echo "vless://$uuid_all@$cfip:443?security=tls&sni=${cdnym:-}&type=ws&host=${cdnym:-}&path=$(urlenc "$(state_get PATH_wtpt)")#$tag"
+echo "vless://$uuid_all@$(echo $cfip | awk '{print $1}'):443?security=tls&sni=${cdnym:-}&type=ws&host=${cdnym:-}&path=$(ppath wt)#$tag"
 else
-echo "vless://$uuid_all@$addr:$wtpt?security=tls&sni=$(state_get TLS_DOMAIN)&type=ws&host=$(state_get TLS_DOMAIN)&path=$(urlenc "$(state_get PATH_wtpt)")$self_tls#$tag"
+echo "vless://$uuid_all@$addr:$wtpt?security=tls&sni=$tlsd&type=ws&host=$tlsd&path=$(ppath wt)$self_tls#$tag"
 fi;;
 xhpt)
-echo "vless://$uuid_all@$addr:$xhpt?encryption=$(urlenc "$(state_get ENC_ENC_xhpt)")&security=reality&sni=$reym_v&fp=chrome&pbk=$(state_get REALITY_PUB)&sid=$(state_get REALITY_SID)&type=xhttp&path=$(urlenc "$(state_get PATH_xhpt)")&mode=auto#$tag";;
+echo "vless://$uuid_all@$addr:$xhpt?encryption=$enc&flow=xtls-rprx-vision&security=reality&sni=$reym_v&fp=chrome&pbk=$pub&sid=$sid&type=xhttp&path=$(ppath xh)&mode=auto#$tag";;
 vxpt)
-if [ "$argo_tgt" = "vxpt" ] && [ -n "$argo_domain" ]; then
-echo "vless://$uuid_all@$argo_domain:443?encryption=$(urlenc "$(state_get ENC_ENC_vxpt)")&security=tls&sni=$argo_domain&fp=chrome&type=xhttp&host=$argo_domain&path=$(urlenc "$(state_get PATH_vxpt)")&mode=auto#$tag"
-else
-echo "vless://$uuid_all@$addr:$vxpt?encryption=$(urlenc "$(state_get ENC_ENC_vxpt)")&security=none&type=xhttp&path=$(urlenc "$(state_get PATH_vxpt)")&mode=auto#$tag"
-fi;;
+echo "vless://$uuid_all@$addr:$vxpt?encryption=$enc&flow=xtls-rprx-vision&type=xhttp&path=$(ppath vx)&mode=auto#$tag";;
 xupt)
-echo "vless://$uuid_all@$addr:$xupt?security=tls&sni=$(state_get TLS_DOMAIN)&type=xhttp&path=$(urlenc "$(state_get PATH_xupt)")&mode=packet-up$self_tls#$tag";;
+echo "vless://$uuid_all@$addr:$xupt?security=tls&sni=$tlsd&type=xhttp&path=$(ppath xu)&mode=auto$self_tls#$tag";;
 xcpt)
-echo "vless://$uuid_all@$addr:$xcpt?security=tls&sni=$(state_get TLS_DOMAIN)&type=xhttp&path=$(urlenc "$(state_get PATH_xcpt)")&mode=auto$self_tls#$tag";;
+echo "vless://$uuid_all@$addr:$xcpt?security=tls&sni=$tlsd&type=xhttp&path=$(ppath xc)&mode=auto$self_tls#$tag";;
 vmpt)
-local j
 if [ -n "${cfip:-}" ]; then
-j="{\"v\":\"2\",\"ps\":\"$(node_tag vmpt)\",\"add\":\"$cfip\",\"port\":\"443\",\"id\":\"$uuid_all\",\"aid\":\"0\",\"scy\":\"auto\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"${cdnym:-}\",\"path\":\"$(state_get PATH_vmpt)\",\"tls\":\"tls\",\"sni\":\"${cdnym:-}\"}"
+vmess_link "$(node_tag vmpt)" "$(echo $cfip | awk '{print $1}')" "443" "$uuid_all" "${cdnym:-}" "/$(ppath vm)" "tls" "${cdnym:-}"
 else
-j="{\"v\":\"2\",\"ps\":\"$(node_tag vmpt)\",\"add\":\"$(echo "$addr" | tr -d '[]')\",\"port\":\"$vmpt\",\"id\":\"$uuid_all\",\"aid\":\"0\",\"scy\":\"auto\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"\",\"path\":\"$(state_get PATH_vmpt)\",\"tls\":\"\"}"
-fi
-echo "vmess://$(echo -n "$j" | base64 -w0)";;
+vmess_link "$(node_tag vmpt)" "$(echo "$addr" | tr -d '[]')" "$vmpt" "$uuid_all" "" "/$(ppath vm)" "" ""
+fi;;
 hypt)
-local hop=""; [ -n "$(state_get HY2_HOP)" ] && hop="&mport=$(state_get HY2_HOP)"
-echo "hysteria2://$uuid_all@$addr:$hypt?insecure=1&sni=$(state_get HY2_SNI)$hop#$tag";;
+hop=""
+if [ -n "$(state_get HY2_HOP)" ]; then hop="&mport=$(state_get HY2_HOP)"; fi
+if [ "$self" = "1" ]; then
+echo "hysteria2://$uuid_all@$addr:$hypt?alpn=h3&insecure=1&sni=$tlsd$hop#$tag"
+else
+echo "hysteria2://$uuid_all@$addr:$hypt?alpn=h3&sni=$tlsd$hop#$tag"
+fi;;
 tupt)
-echo "tuic://$uuid_all:$uuid_all@$addr:$tupt?congestion_control=bbr&alpn=h3&sni=$(state_get TUIC_SNI)&allow_insecure=1#$tag";;
+echo "tuic://$uuid_all:$uuid_all@$addr:$tupt?congestion_control=bbr&udp_relay_mode=native&alpn=h3&sni=$tlsd&insecure=${self:-0}&allow_insecure=${self:-0}#$tag";;
 anpt)
-echo "anytls://$uuid_all@$addr:$anpt?insecure=1&sni=$(state_get AN_SNI)#$tag";;
+echo "anytls://$uuid_all@$addr:$anpt?insecure=${self:-0}&sni=$tlsd#$tag";;
 arpt)
 echo "anytls://$uuid_all@$addr:$arpt?security=reality&sni=$reym_v&fp=chrome&pbk=$(state_get SB_REALITY_PUB)&sid=$(state_get SB_REALITY_SID)#$tag";;
 snpt)
-echo "$(node_tag snpt) = snell, $(echo "$addr" | tr -d '[]'), $snpt, psk=$(state_get SNELL_PSK), version=5, reuse=true, tfo=true";;
+echo "$(node_tag snpt) = snell, $(echo "$addr" | tr -d '[]'), $snpt, psk=$uuid_all, version=6, reuse=true, tfo=true";;
 nvpt)
-echo "naive+https://naive:$uuid_all@$addr:$nvpt#$tag";;
+echo "naive+https://$uuid_all:$uuid_all@$addr:$nvpt#$tag";;
 sspt)
-echo "ss://$(echo -n "2022-blake3-aes-128-gcm:$(state_get SS_PWD)" | base64 -w0 | tr '+/' '-_' | tr -d '=')@$addr:$sspt#$tag";;
+echo "ss://$(printf '%s' "2022-blake3-aes-128-gcm:$(state_get SS_PWD)" | base64 -w0 | tr '+/' '-_' | tr -d '=')@$addr:$sspt#$tag";;
 sopt)
-echo "socks://$(echo -n "$(state_get SOCKS_USER):$(state_get SOCKS_PASS)" | base64 -w0)@$addr:$sopt#$tag";;
+echo "socks://$(printf '%s' "$uuid_all:$uuid_all" | base64 -w0)@$addr:$sopt#$tag";;
 esac
+}
+
+# 隧道入口域名：443 用 cfip 第一个词（缺省 apple.com），80 用第二个词（缺省 www.microsoft.com）
+argo_entry() { # $1=443|80
+local w1 w2
+w1=$(echo ${cfip:-} | awk '{print $1}')
+w2=$(echo ${cfip:-} | awk '{print $2}')
+if [ "$1" = "443" ]; then
+if [ -n "$w1" ]; then echo "$w1"; else echo "apple.com"; fi
+else
+if [ -n "$w2" ]; then echo "$w2"; else echo "www.microsoft.com"; fi
+fi
+}
+
+# 某个协议的隧道两条链接（443 带 TLS / 80 明文；地址=优选入口，隧道域名只进 sni/host）
+argo_links_for() { # $1=协议变量名
+local v="$1" domain uuid_all tag enc e443 e80
+domain=$(state_get ARGO_DOMAIN)
+if [ -z "$domain" ]; then return 0; fi
+uuid_all=$(state_get UUID_ALL)
+tag=$(node_tag "$v")
+enc=$(state_get ENC_ENC)
+e443=$(argo_entry 443)
+e80=$(argo_entry 80)
+case "$v" in
+vwpt)
+echo "vless://$uuid_all@$e443:443?encryption=$enc&flow=xtls-rprx-vision&type=ws&host=$domain&path=$(ppath vw)&security=tls&sni=$domain&fp=chrome#$tag"
+echo "vless://$uuid_all@$e80:80?encryption=$enc&flow=xtls-rprx-vision&type=ws&host=$domain&path=$(ppath vw)&security=none#$tag";;
+vxpt)
+echo "vless://$uuid_all@$e443:443?encryption=$enc&flow=xtls-rprx-vision&type=xhttp&host=$domain&path=$(ppath vx)&mode=auto&security=tls&sni=$domain&fp=chrome#$tag"
+echo "vless://$uuid_all@$e80:80?encryption=$enc&flow=xtls-rprx-vision&type=xhttp&host=$domain&path=$(ppath vx)&mode=auto&security=none#$tag";;
+vmpt)
+vmess_link "$tag" "$e443" "443" "$uuid_all" "$domain" "/$(ppath vm)" "tls" "$domain"
+vmess_link "$tag" "$e80" "80" "$uuid_all" "$domain" "/$(ppath vm)" "" "";;
+esac
+}
+
+# 全部可走隧道协议的链接（订阅用，无标题）
+build_argo_links() {
+local v
+for v in $ARGO_PROTOS; do
+if var_set "$v"; then argo_links_for "$v"; fi
+done
+}
+
+# 隧道段：写明隧道对着哪个主协议、哪个端口、域名是什么，
+# 再把所有能走隧道的协议逐个列全——每个协议 443/80 两条，一条不能少
+print_argo_links() {
+local tgt domain v n links
+tgt=$(state_get ARGO_TARGET)
+domain=$(state_get ARGO_DOMAIN)
+if [ -z "$domain" ]; then return 0; fi
+echo ""
+echo "-------------------------------------------------"
+echo "Argo隧道端口正在使用$(proto_name "$tgt")主协议端口：$(var_val "$tgt")"
+echo "Argo域名：$domain"
+n=0
+for v in $ARGO_PROTOS; do
+if ! var_set "$v"; then continue; fi
+links=$(argo_links_for "$v")
+if [ -z "$links" ]; then continue; fi
+n=$((n+1))
+echo ""
+echo "$n、443端口的$(proto_name "$v")-tls-argo节点（优选IP与443端口可随便换）"
+echo "$links" | sed -n '1p'
+n=$((n+1))
+echo ""
+echo "$n、80端口的$(proto_name "$v")-argo节点（优选IP与80系端口可随便换）"
+echo "$links" | sed -n '2p'
+done
 }
 
 build_all_links() {
 local v
+_SERVER_ADDR=$(server_addr)
 for v in $PROTO_VARS; do
-var_set "$v" && build_link_for "$v"
+if var_set "$v"; then build_link_for "$v"; fi
 done
+build_argo_links
 }
 
-# agsx list 的输出：按协议分段，每段带一句人话说明
+# ------------------------------ 状态展示 ------------------------------------
+core_line() { # $1=显示名 $2=服务名 $3=是否启用(1/0) $4=版本号
+if [ "$3" != "1" ]; then echo "$1：未启用"; return; fi
+if svc_running "$2"; then
+echo "$1（版本V$4）：运行中"
+else
+echo "$1（版本V$4）：未运行"
+fi
+}
+
+show_status_block() {
+local xv="" sv="" av="" xe=0 se=0 ae=0
+if [ -x "$BIN_DIR/xray" ]; then xv=$("$BIN_DIR/xray" version 2>/dev/null | awk '/^Xray/ {print $2}'); fi
+if [ -x "$BIN_DIR/sing-box" ]; then sv=$("$BIN_DIR/sing-box" version 2>/dev/null | head -n1 | awk '{print $3}'); fi
+if [ -x "$BIN_DIR/cloudflared" ]; then av=$("$BIN_DIR/cloudflared" --version 2>/dev/null | awk '{print $3}'); fi
+if has_proto_of_core xray; then xe=1; fi
+if has_proto_of_core singbox; then se=1; fi
+if var_set argo; then ae=1; fi
+echo "========当前三大内核运行状态========"
+core_line "Sing-box" singbox "$se" "$sv"
+core_line "Xray" xray "$xe" "$xv"
+core_line "Argo" argo "$ae" "$av"
+}
+
+show_ip_block() {
+local v4 v6
+v4=$(get_ipv4)
+v6=$(get_ipv6)
+echo "========当前服务器本地IP情况========"
+echo "本地IPv4地址：${v4:-无IPV4}"
+echo "本地IPv6地址：${v6:-无IPV6}"
+echo "服务器地区：$(get_location)"
+}
+
+# ------------------------------ list 输出 -----------------------------------
 print_links() {
 if [ ! -f "$STATE_FILE" ]; then
 err "还没装过，先运行安装命令再看链接"
 exit 1
 fi
 load_vars
-echo "==================== AUV一键脚本 · 节点链接 ===================="
+if [ "$ENV_DONE" != "1" ]; then detect_env quiet; fi
+_SERVER_ADDR=$(server_addr)
+show_status_block
+echo ""
+show_ip_block
+echo ""
+echo "*********************************************************"
+echo "AUV一键脚本输出节点配置如下："
 local v any=0
 for v in $PROTO_VARS; do
 if var_set "$v"; then
 any=1
 echo ""
-c_green "$(proto_desc "$v")"
+c_green "【 $(proto_name "$v") 】$(proto_desc "$v")，节点信息如下："
 build_link_for "$v"
 fi
 done
-[ "$any" = "0" ] && warn "没有已启用的协议"
+if [ "$any" = "0" ]; then warn "没有已启用的协议"; fi
+print_argo_links
 if var_set sub; then
 echo ""
-c_green "导进客户端后，更新订阅即可同步最新节点"
+c_green "订阅地址（聚合订阅，导入客户端后更新订阅即可同步最新节点）："
 sub_url
 fi
-if [ -n "$(state_get ARGO_DOMAIN)" ]; then
 echo ""
-echo "Argo 隧道域名：$(state_get ARGO_DOMAIN)（走隧道的协议已拼进上面的链接）"
-fi
-echo ""
-echo "================================================================"
+echo "*********************************************************"
 }
 
 # ------------------------------ 主流程 --------------------------------------
-# 服务是否在运行（systemd 看 is-active，无 systemd 看 pid/进程）
-svc_running() { # $1=服务名
-  local name="$1" binpat="$1"
-  [ "$name" = "singbox" ] && binpat="sing-box"
-  [ "$name" = "argo" ] && binpat="cloudflared"
-  if [ "$HAS_SYSTEMD" = "1" ]; then
-    systemctl is-active --quiet "$(svc_name "$name")" 2>/dev/null && return 0
-  fi
-  if [ -f "$AGSX_DIR/$name.pid" ]; then
-    kill -0 "$(cat "$AGSX_DIR/$name.pid")" 2>/dev/null && return 0
-  fi
-  pgrep -f "$BIN_DIR/.*$binpat" >/dev/null 2>&1
-}
-
-core_line() { # $1=显示名 $2=服务名 $3=是否启用(1/0) $4=版本号
-  if [ "$3" != "1" ]; then echo "$1：未启用"; return; fi
-  if svc_running "$2"; then echo "$1（版本V$4）：运行中"; else echo "$1（版本V$4）：未运行"; fi
-}
-
-# 安装后状态总览：三大内核运行状态 + 本机 IP 情况（学勇哥的显示格式）
-show_status_block() {
-  local xv="" sv="" av="" xe=0 se=0 ae=0
-  [ -x "$BIN_DIR/xray" ] && xv=$("$BIN_DIR/xray" version 2>/dev/null | head -n1 | awk '{print $2}')
-  [ -x "$BIN_DIR/sing-box" ] && sv=$("$BIN_DIR/sing-box" version 2>/dev/null | head -n1 | awk '{print $3}')
-  [ -x "$BIN_DIR/cloudflared" ] && av=$("$BIN_DIR/cloudflared" --version 2>/dev/null | awk '{print $3}')
-  has_proto_of_core xray && xe=1
-  has_proto_of_core singbox && se=1
-  var_set argo && ae=1
-  echo ""
-  echo "========当前三大内核运行状态========"
-  core_line "Sing-box" singbox "$se" "$sv"
-  core_line "Xray" xray "$xe" "$xv"
-  core_line "Argo" argo "$ae" "$av"
-  echo ""
-  echo "========当前服务器本地IP情况========"
-  local ipv4 ipv6 region rcountry rcity
-  ipv4=$(get_ipv4); ipv6=$(get_ipv6)
-  echo "本地IPv4地址：${ipv4:-无}"
-  echo "本地IPv6地址：${ipv6:-无}"
-  region=$(curl -s --max-time 6 "http://ip-api.com/json/?fields=country,city" 2>/dev/null)
-  rcountry=$(echo "$region" | grep -o '"country":"[^"]*"' | sed 's/.*:"//; s/"$//')
-  rcity=$(echo "$region" | grep -o '"city":"[^"]*"' | sed 's/.*:"//; s/"$//')
-  if [ -n "$rcountry" ]; then echo "服务器地区：$rcountry, $rcity"; else echo "服务器地区：未知"; fi
-}
-
 do_install() {
-  need_root
-  detect_env
-  install_deps
-  mkdir -p "$AGSX_DIR" "$BIN_DIR" "$CONF_DIR" "$CERT_DIR"
+need_root
+detect_env quiet
+echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
+echo "AUV一键脚本 · Sing-box + Xray 双内核"
+echo "Github项目：github.com/AUV200/agsx"
+echo "当前版本：$SCRIPT_VERSION"
+echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
+info "执行必要的脚本依赖中，请稍等……"
+install_deps
+echo "VPS系统：${PRETTY_NAME:-${OS_ID:-未知}}"
+echo "CPU架构：$ARCH"
+if [ -f "$STATE_FILE" ]; then
+echo "agsx脚本已安装，更新配置…………"
+else
+echo "agsx脚本未安装，开始安装…………"
+fi
+mkdir -p "$AGSX_DIR" "$BIN_DIR" "$CONF_DIR" "$CERT_DIR"
 
-  # 至少要选一个协议
-  if ! has_proto_of_core xray && ! has_proto_of_core singbox; then
-    err "一个协议都没选：在命令前面加上协议变量，例如 vlpt=\"\" hypt=\"\" 再运行"
-    exit 1
-  fi
+# 至少要选一个协议
+if ! has_proto_of_core xray && ! has_proto_of_core singbox; then
+err "一个协议都没选：在命令前面加上协议变量，例如 vlpt=\"\" hypt=\"\" 再运行"
+exit 1
+fi
 
-  resolve_ports
+resolve_ports
 
-  # UUID：变量指定 > 沿用上次 > 随机生成
-  if [ -n "${uuid:-}" ]; then
-    state_set UUID_ALL "$uuid"
-  elif [ -z "$(state_get UUID_ALL)" ]; then
-    state_set UUID_ALL "$(gen_uuid)"
-  fi
-  info "本次安装 UUID：$(state_get UUID_ALL)"
+# UUID：变量指定 > 沿用上次 > 随机生成
+if [ -n "${uuid:-}" ]; then
+state_set UUID_ALL "$uuid"
+elif [ -z "$(state_get UUID_ALL)" ]; then
+state_set UUID_ALL "$(gen_uuid)"
+fi
+if [ -n "${name:-}" ]; then info "所有节点名称前缀：$name"; fi
+if { var_set hypt || var_set tupt || var_set anpt || var_set nvpt || var_set xupt || var_set xcpt; } && [ -z "${alns:-}" ]; then
+echo ""
+echo "HY2/TUIC/AnyTLS/XHTTP-TLS 将使用自签证书的TLS"
+fi
 
-  # 按需下载内核
-  has_proto_of_core xray && install_xray
-  if has_proto_of_core singbox || [ -n "${warp:-}" ]; then install_singbox; fi
+# 按需下载内核（cloudflared 只在启用隧道时才下载，见 start_argo）
+local v
+if has_proto_of_core singbox || [ -n "${warp:-}" ]; then
+echo ""
+echo "=========启用Sing-box内核========="
+echo "############################################################"
+install_singbox
+echo "UUID密码：$(state_get UUID_ALL)"
+for v in vmpt hypt tupt anpt arpt snpt nvpt sspt sopt; do
+if var_set "$v"; then echo "$(proto_name "$v")端口：${!v}"; fi
+done
+fi
+if has_proto_of_core xray; then
+echo ""
+echo "=========启用Xray内核========="
+echo "############################################################"
+install_xray
+echo "UUID密码：$(state_get UUID_ALL)"
+if var_set vlpt || var_set xhpt; then echo "Reality域名：${reym:-apple.com}"; fi
+for v in vlpt vwpt vipt wtpt xhpt vxpt xupt xcpt; do
+if var_set "$v"; then echo "$(proto_name "$v")端口：${!v}"; fi
+done
+fi
 
-  # 生成各类密钥（只在对应协议启用时）
-  if var_set vlpt || var_set xhpt; then gen_reality_xray; fi
-  local v
-  for v in vlpt vwpt xhpt vxpt; do var_set "$v" && gen_enc "$v"; done
-  if var_set arpt; then gen_reality_singbox; fi
-  if var_set sspt && [ -z "$(state_get SS_PWD)" ]; then
-    state_set SS_PWD "$(rand_b64 16)"
-  fi
-  if var_set snpt && [ -z "$(state_get SNELL_PSK)" ]; then
-    state_set SNELL_PSK "$(rand_hex 16)"
-  fi
-  if var_set sopt; then
-    [ -z "$(state_get SOCKS_USER)" ] && state_set SOCKS_USER "agsx"
-    [ -z "$(state_get SOCKS_PASS)" ] && state_set SOCKS_PASS "$(rand_hex 8)"
-  fi
+# 生成各类密钥（只在对应协议启用时；生成一次后复用，rep 不换链接）
+if var_set vlpt || var_set xhpt; then gen_reality_xray; fi
+if var_set vlpt || var_set vwpt || var_set xhpt || var_set vxpt; then gen_enc; fi
+if var_set arpt; then gen_reality_singbox; fi
+if var_set sspt; then gen_ss_key; fi
 
-  # WARP 出口（启用时）——要在生成配置之前注册好
-  setup_warp
+# TLS 证书（TLS 类协议共用一张：真证书优先，否则自签）
+if var_set vipt || var_set wtpt || var_set xupt || var_set xcpt \
+|| var_set hypt || var_set tupt || var_set anpt || var_set nvpt; then
+prepare_tls_cert
+fi
 
-  # 生成配置并保存变量
-  has_proto_of_core xray && gen_xray_config
-  has_proto_of_core singbox && gen_singbox_config
-  save_vars
+# WARP 出口（启用时）——要在生成配置之前注册好
+setup_warp
 
-  # 配置自检（内核自带校验，能提前发现写错的配置）
-  if has_proto_of_core xray; then
-    "$BIN_DIR/xray" run -test -c "$CONF_DIR/xray.json" >/dev/null 2>&1 \
-      || warn "Xray 配置自检未通过，请留意下面的启动结果"
-  fi
-  if has_proto_of_core singbox; then
-    "$BIN_DIR/sing-box" check -c "$CONF_DIR/sing-box.json" >/dev/null 2>&1 \
-      || warn "sing-box 配置自检未通过，请留意下面的启动结果"
-  fi
+# 生成配置并保存变量
+detect_stack
+if has_proto_of_core xray; then gen_xray_config; fi
+if has_proto_of_core singbox; then gen_singbox_config; fi
+save_vars
 
-  # 拉起服务
-  has_proto_of_core xray && start_service xray "$BIN_DIR/xray run -c $CONF_DIR/xray.json"
-  has_proto_of_core singbox && start_service singbox "$BIN_DIR/sing-box run -c $CONF_DIR/sing-box.json"
-  start_argo
-  start_sub
-  open_all_ports
-  setup_hy2_hop
-  install_shortcut
+# 配置自检（内核自带校验；不通过时把内核的报错打出来便于定位）
+local chk
+if has_proto_of_core xray; then
+chk=$("$BIN_DIR/xray" run -test -c "$CONF_DIR/xray.json" 2>&1)
+if [ $? -ne 0 ]; then
+warn "Xray 配置自检未通过，内核报错如下："
+echo "$chk" | tail -n 5
+else
+info "Xray 配置自检通过"
+fi
+fi
+if has_proto_of_core singbox; then
+chk=$("$BIN_DIR/sing-box" check -c "$CONF_DIR/sing-box.json" 2>&1)
+if [ $? -ne 0 ]; then
+warn "sing-box 配置自检未通过，内核报错如下："
+echo "$chk" | tail -n 5
+else
+info "sing-box 配置自检通过"
+fi
+fi
 
-  # 简单存活检查：端口在不在监听
-  sleep 1
-  if command -v ss >/dev/null 2>&1; then
-    for v in $PROTO_VARS; do
-      if var_set "$v"; then
-        if ss -tuln 2>/dev/null | grep -q ":${!v} "; then
-          info "✓ $(proto_name "$v") 已在端口 ${!v} 监听"
-        else
-          warn "✗ $(proto_name "$v") 未检测到监听（端口 ${!v}），请看日志：$AGSX_DIR 或 journalctl -u agsx-*"
-        fi
-      fi
-    done
-  fi
+# 拉起服务
+if has_proto_of_core xray; then start_service xray "$BIN_DIR/xray run -c $CONF_DIR/xray.json"; fi
+if has_proto_of_core singbox; then start_service singbox "$BIN_DIR/sing-box run -c $CONF_DIR/sing-box.json"; fi
+start_argo
+start_sub
+open_all_ports
+setup_hy2_hop
+install_shortcut
 
-  show_status_block
+# 简单存活检查：端口在不在监听
+sleep 1
+if command -v ss >/dev/null 2>&1; then
+local v
+for v in $PROTO_VARS; do
+if var_set "$v"; then
+if ss -tuln 2>/dev/null | grep -q ":${!v} "; then
+info "✓ $(proto_name "$v") 已在端口 ${!v} 监听"
+else
+warn "✗ $(proto_name "$v") 未检测到监听（端口 ${!v}），请看日志：$AGSX_DIR 或 journalctl -u agsx-*"
+fi
+fi
+done
+fi
 
-  echo ""
-  c_green "安装完成！下面是你的节点链接（agsx list 随时再看）："
-  print_links
+echo ""
+c_green "安装完成！下面是你的节点信息（agsx list 随时再看）："
+print_links
 }
 
 do_del() {
-  need_root
-  detect_env
-  load_vars 2>/dev/null
-  # 先删端口跳跃规则（需要旧的 hypt/hyjpt 值）
-  if [ -n "$(state_get HY2_HOP)" ] && command -v iptables >/dev/null 2>&1; then
-    iptables -t nat -D PREROUTING -p udp --dport "$(state_get HY2_HOP)" -j REDIRECT --to-ports "${hypt:-0}" 2>/dev/null || true
-  fi
-  local s
-  for s in xray singbox argo sub; do stop_service "$s"; done
-  rm -f "$SHORTCUT"
-  rm -rf "$AGSX_DIR"
-  c_green "已卸载干净：服务、配置、数据目录、快捷命令全部删除"
+need_root
+detect_env quiet
+load_vars 2>/dev/null
+remove_hy2_hop
+local s
+for s in xray singbox argo sub; do stop_service "$s"; done
+rm -f "$SHORTCUT"
+rm -rf "$AGSX_DIR"
+c_green "已卸载干净：服务、配置、数据目录、快捷命令全部删除"
 }
 
 do_res() {
-  need_root
-  detect_env
-  load_vars
-  restart_service xray
-  restart_service singbox
-  restart_service argo
-  restart_service sub
-  c_green "全部服务已重启"
+need_root
+detect_env quiet
+load_vars
+restart_service xray
+restart_service singbox
+restart_service argo
+restart_service sub
+c_green "全部服务已重启"
 }
 
 usage() {
-  cat <<'EOF'
+cat <<'EOF'
 AUV一键脚本 (agsx) 用法：
-  变量="值" bash agsx.sh   按变量安装（协议变量存在=装，值=端口，空=随机）
-  agsx list                查看所有节点链接
-  agsx rep                 用上次的变量重新安装
-  agsx del                 卸载干净
-  agsx res                 重启全部服务
-  agsx upx                 升级 Xray 内核
-  agsx ups                 升级 sing-box 内核
-  agsx upa                 升级 cloudflared
+变量="值" bash agsx.sh 按变量安装（协议变量存在=装，值=端口，空=随机）
+agsx list 查看节点链接与运行状态
+agsx rep 用上次的变量重新安装（可叠加新变量覆盖）
+agsx del 卸载干净
+agsx res 重启全部服务
+agsx upx 升级 Xray 内核
+agsx ups 升级 sing-box 内核
+agsx upa 升级 cloudflared
 EOF
 }
 
 # ------------------------------ 入口 ----------------------------------------
 case "${1:-}" in
-  "")    do_install ;;
-  list)  print_links ;;
-  rep)   load_vars; do_install ;;
-  del)   do_del ;;
-  res)   do_res ;;
-  upx)   need_root; detect_env; load_vars 2>/dev/null; upgrade_xray ;;
-  ups)   need_root; detect_env; load_vars 2>/dev/null; upgrade_singbox ;;
-  upa)   need_root; detect_env; load_vars 2>/dev/null; upgrade_cloudflared ;;
-  *)     usage ;;
+""|install) do_install;;
+list) print_links;;
+rep)
+# 本次命令新给的变量优先，没给的用上次保存的补齐
+_envdump=$(mktemp)
+for _v in $ALL_VARS; do
+if var_set "$_v"; then printf '%s="%s"\n' "$_v" "${!_v}" >> "$_envdump"; fi
+done
+load_vars
+. "$_envdump"
+rm -f "$_envdump"
+do_install
+;;
+del) do_del;;
+res) do_res;;
+upx) need_root; detect_env quiet; load_vars 2>/dev/null; upgrade_xray;;
+ups) need_root; detect_env quiet; load_vars 2>/dev/null; upgrade_singbox;;
+upa) need_root; detect_env quiet; load_vars 2>/dev/null; upgrade_cloudflared;;
+*) usage;;
 esac
