@@ -1,0 +1,1078 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>AUV一键脚本 · 自有节点脚本生成器</title>
+<script>
+(function(){try{var m=localStorage.getItem("ausbx-theme-mode")||"auto";if(m!=="light"&&m!=="dark"&&m!=="auto")m="auto";var t;if(m==="light")t="light";else if(m==="dark")t="dark";else{var h=new Date().getHours();t=(h>=7&&h<19)?"light":"dark";}document.documentElement.setAttribute("data-theme",t);document.documentElement.setAttribute("data-theme-mode",m);}catch(e){var h2=new Date().getHours();document.documentElement.setAttribute("data-theme",(h2>=7&&h2<19)?"light":"dark");document.documentElement.setAttribute("data-theme-mode","auto");}})();
+</script>
+<style>
+  :root, :root[data-theme="dark"]{
+    --bg:#14120E; --panel:#1E1B14; --panel2:#252119; --inset:#191610;
+    --line:#332E1F; --line2:#554A2E;
+    --ink:#EDE6D6; --muted:#BFB198; --faint:#9C9073;
+    --accent:#C9A227; --accent-d:#D6B25E; --accent-ink:#14120E; --teal:#6ED598; --amber:#C9A227; --red:#F09595;
+    --field-bg:#100E0B; --cmd-bg:#100E0B; --cmd-ink:#D6B25E; --cmd-line:#7A6524; --cmd-placeholder:#7A6E4D;
+    --accent-soft:rgba(201,162,39,.12); --accent-line:rgba(201,162,39,.45); --accent-flash:rgba(201,162,39,.28);
+    --teal-soft:rgba(110,213,152,.10); --teal-line:rgba(110,213,152,.40);
+    --red-soft:#2B1718; --red-line:rgba(240,149,149,.40); --red-ink:#F3B0B0;
+    --switch-off:#3A3423; --switch-knob:#B8A05E; --vartag-ink:#C2A95C; --kernel-sb-icon:#C2A95C;
+    --kernel-sb-bg:rgba(194,169,92,.07); --kernel-sb-line:rgba(194,169,92,.32);
+    --hover-bg:#2A2517; --shadow:0 1px 2px rgba(0,0,0,.45),0 12px 32px -16px rgba(0,0,0,.6);
+    --top-grad:linear-gradient(90deg,#7A5E14,#C9A227 55%,#D6B25E);
+    --lamp-bg:#2A2517; --lamp-border:#D6B25E; --lamp-icon:#EFC95E; --lamp-dot:#7BE3A8; --lamp-ring:#14120E;
+    color-scheme:dark;
+  }
+  :root[data-theme="light"]{
+    --bg:#FAF8F2; --panel:#FFFFFF; --panel2:#F8F4E9; --inset:#F3EDDC;
+    --line:#E4DCC4; --line2:#CBBE94;
+    --ink:#2B2517; --muted:#6F6450; --faint:#8A7F63;
+    --accent:#A67C1A; --accent-d:#8A6508; --accent-ink:#FFFFFF; --teal:#1E7D46; --amber:#A67C1A; --red:#B42318;
+    --field-bg:#FFFFFF; --cmd-bg:#1C1912; --cmd-ink:#D6B25E; --cmd-line:#8A6D1F; --cmd-placeholder:#9A8A5F;
+    --accent-soft:rgba(166,124,26,.10); --accent-line:rgba(166,124,26,.45); --accent-flash:rgba(166,124,26,.22);
+    --teal-soft:rgba(30,125,70,.08); --teal-line:rgba(30,125,70,.35);
+    --red-soft:#FDF0EF; --red-line:rgba(180,35,24,.35); --red-ink:#8B2E24;
+    --switch-off:#D8CFB2; --switch-knob:#FFFFFF; --vartag-ink:#8A6508; --kernel-sb-icon:#8A6508;
+    --kernel-sb-bg:rgba(166,124,26,.06); --kernel-sb-line:rgba(166,124,26,.30);
+    --hover-bg:#F1EAD8; --shadow:0 1px 2px rgba(60,48,10,.06),0 12px 32px -16px rgba(60,48,10,.18);
+    --top-grad:linear-gradient(90deg,#8A6508,#A67C1A 55%,#C9A227);
+    --lamp-bg:#FFFFFF; --lamp-border:#8A6508; --lamp-icon:#6E4E04; --lamp-dot:#177245; --lamp-ring:#FFFFFF;
+    color-scheme:light;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;transition:background-color .25s ease-out,color .25s ease-out}
+  ::selection{background:var(--accent-soft);color:var(--ink)}
+  svg.ic{flex:none;vertical-align:-3px}
+  .wrap{max-width:1060px;margin:0 auto;padding:28px 18px 64px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:22px;box-shadow:var(--shadow);transition:background-color .25s ease-out,border-color .25s ease-out,color .25s ease-out,box-shadow .25s ease-out}
+  .step-badge{width:30px;height:30px;border-radius:10px;background:var(--accent);color:var(--accent-ink);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex:none;transition:background-color .25s ease-out,color .25s ease-out}
+  .field{width:100%;background:var(--field-bg);border:1px solid var(--line);border-radius:10px;color:var(--ink);padding:0 12px;min-height:44px;font-size:14px;outline:none;transition:border-color .15s ease-out,background-color .25s ease-out,color .25s ease-out;font-family:inherit}
+  .field::placeholder{color:var(--faint)}
+  .field:focus{border-color:var(--accent)}
+  select.field{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23A08C4F' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;padding-right:36px}
+  .vartag{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--vartag-ink);border:1px solid var(--line2);border-radius:999px;padding:2px 8px;background:var(--inset);white-space:nowrap;transition:background-color .25s ease-out,border-color .25s ease-out,color .25s ease-out}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px}
+  .grid-sm{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+  .grid-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .proto{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--panel2);transition:border-color .25s ease-out, background-color .25s ease-out,color .25s ease-out}
+  .proto.on{border-color:var(--accent);background:var(--accent-soft)}
+  .proto input[type=checkbox]{width:20px;height:20px;margin-top:2px;accent-color:var(--accent);flex:none;cursor:pointer}
+  .proto .port{margin-top:10px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;font-weight:700;cursor:pointer;border:1px solid transparent;transition:transform .15s ease-out, background-color .25s ease-out, border-color .25s ease-out,color .25s ease-out;min-height:44px;padding:0 18px;font-size:14px;background:none;color:var(--ink);font-family:inherit}
+  .btn:active{transform:scale(.96)}
+  .btn-primary{background:var(--accent);color:var(--accent-ink)}
+  .btn-ghost{background:var(--inset);color:var(--ink);border-color:var(--line2)}
+  .radio-card{display:block;padding:16px;border-radius:14px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;transition:border-color .25s ease-out, background-color .25s ease-out,color .25s ease-out}
+  .radio-card.on{border-color:var(--accent);background:var(--accent-soft)}
+  .radio-card input{width:19px;height:19px;accent-color:var(--accent);cursor:pointer;flex:none}
+  .collapse{display:none}
+  .collapse.open{display:block;overflow:hidden}
+  .chev{transition:transform .25s ease-out}
+  .openbtn .chev{transform:rotate(180deg)}
+  .switchbtn{width:52px;height:30px;border-radius:999px;background:var(--switch-off);border:0;position:relative;cursor:pointer;transition:background-color .25s ease-out, transform .15s ease-out;flex:none;padding:0;margin-left:auto}
+  .switchbtn:active{transform:scale(.96)}
+  .switchbtn .knob{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--switch-knob);box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .15s ease-out, background-color .25s ease-out}
+  .switchbtn[aria-checked="true"]{background:var(--accent)}
+  .switchbtn[aria-checked="true"] .knob{transform:translateX(22px);background:var(--accent-ink)}
+  .seg{display:inline-flex;background:var(--inset);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px;transition:background-color .25s ease-out,border-color .25s ease-out}
+  .seg button{border:0;background:transparent;color:var(--muted);font-weight:700;font-size:13px;padding:0 16px;min-height:36px;border-radius:8px;cursor:pointer;font-family:inherit;transition:transform .15s ease-out, background-color .25s ease-out, color .25s ease-out}
+  .seg button:active{transform:scale(.96)}
+  .seg button.on{background:var(--accent);color:var(--accent-ink)}
+  /* 开关灯按钮：完全自包含——颜色写死两套（不走 CSS 变量链），图标是写死在 HTML 里的内联 SVG（不靠 JS 注入），带文字标签，两种主题下都高对比可见 */
+  .lamp-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:108px;height:44px;padding:0 16px;border-radius:999px;background:#211D13;border:2px solid #D6B25E;color:#EFC95E;cursor:pointer;flex:none;font-family:inherit;box-shadow:0 1px 4px rgba(0,0,0,.35);transition:transform .15s ease-out, background-color .25s ease-out, border-color .25s ease-out, color .25s ease-out}
+  :root[data-theme="light"] .lamp-btn{background:#FFFFFF;border-color:#8A6508;color:#6E4E04;box-shadow:0 1px 4px rgba(60,48,10,.18)}
+  .lamp-btn:active{transform:scale(.96)}
+  /* 两张脸用 display 硬切换：任何时刻有且只有一张完整显示 */
+  .lamp-face{display:none;align-items:center;gap:8px}
+  .lamp-face-sun{display:inline-flex}
+  :root[data-theme="light"] .lamp-face-sun{display:none}
+  :root[data-theme="light"] .lamp-face-moon{display:inline-flex}
+  .lamp-face svg{width:23px;height:23px;flex:none}
+  .lamp-face-sun svg{filter:drop-shadow(0 0 4px rgba(239,201,94,.9))}
+  :root[data-theme="light"] .lamp-face-sun svg{filter:none}
+  .lamp-txt{font-size:15px;font-weight:800;letter-spacing:2px;line-height:1;white-space:nowrap}
+  .lamp-btn .lamp-dot{position:absolute;top:-4px;right:-4px;width:12px;height:12px;border-radius:50%;background:#7BE3A8;border:2px solid #14120E;opacity:0;transition:opacity .2s ease-out;pointer-events:none;z-index:1}
+  :root[data-theme="light"] .lamp-btn .lamp-dot{background:#177245;border-color:#FFFFFF}
+  .lamp-btn.auto .lamp-dot{opacity:1}
+  .chip{display:inline-flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-height:44px;transition:background-color .25s ease-out,border-color .25s ease-out}
+  .chip code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--accent-d);font-size:13.5px;font-weight:700}
+  .cmdbox{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;line-height:1.7;word-break:break-all;background:var(--cmd-bg);border:1px dashed var(--cmd-line);border-radius:14px;padding:16px;color:var(--cmd-ink);min-height:110px;width:100%;resize:vertical;outline:none;display:block;transition:background-color .25s ease-out,border-color .25s ease-out,color .25s ease-out}
+  .cmdbox:focus{border-color:var(--accent);border-style:solid}
+  .cmdbox::placeholder{color:var(--cmd-placeholder)}
+  .cmd-wrap{position:relative}
+  .cmd-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:28px;margin-bottom:8px}
+  .manual-badge{display:none;align-items:center;gap:6px;font-size:12px;font-weight:800;color:var(--accent-d);background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:999px;padding:3px 10px}
+  .manual-badge.show{display:inline-flex}
+  .regen-btn{display:none;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--accent-ink);background:var(--accent);border:0;border-radius:999px;padding:6px 12px;min-height:30px;cursor:pointer;font-family:inherit;transition:transform .15s ease-out,background-color .25s ease-out,color .25s ease-out}
+  .regen-btn:active{transform:scale(.96)}
+  .regen-btn.show{display:inline-flex}
+  .backfill-msg{display:none;align-items:flex-start;gap:7px;font-size:13px;font-weight:700;color:var(--teal);background:var(--teal-soft);border:1px solid var(--teal-line);border-radius:10px;padding:9px 12px;line-height:1.55;margin-bottom:10px}
+  .backfill-msg.show{display:flex}
+  .warnbox{background:var(--red-soft);border:1px solid var(--red-line);border-radius:12px;padding:12px 14px;transition:background-color .25s ease-out,border-color .25s ease-out}
+  .flabel{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin-bottom:7px}
+  .fhint{color:var(--faint);font-size:12.5px;margin:6px 0 0;line-height:1.55}
+  .kernel-head{display:block;width:100%;max-width:100%;padding:0;border:0;border-radius:0;background:transparent;margin-bottom:12px}
+  .kernel-head svg{display:none!important}
+  .kernel-xray{background:transparent;border:0}
+  .kernel-sb{background:transparent;border:0}
+  .kernel-head h3{font-size:18px;font-weight:800;line-height:1.25;margin:0;white-space:nowrap;color:var(--ink)}
+  .kernel-head span{font-size:12.5px;color:var(--muted)}
+  /* 内核大板块：组标题 + 全部协议卡片包进同一个边框里。外层圆角 28px = 内层协议卡圆角 14px + 板块内边距 14px（同心圆角） */
+  .kernel-block{background:var(--inset);border:1px solid var(--line);border-radius:28px;padding:14px;transition:background-color .25s ease-out,border-color .25s ease-out}
+  .kernel-block + .kernel-block{margin-top:18px}
+  .kernel-block .kernel-head{border-radius:0;margin-bottom:12px;background:transparent;border:0;padding:0}
+  .kernel-block .adv-sub-title{margin:16px 2px 12px}
+  .rec-badge{font-size:11px;font-weight:800;color:var(--accent-ink);background:var(--accent);border-radius:999px;padding:2px 8px;white-space:nowrap}
+  .adv-group{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:6px 16px 10px;margin-top:14px;transition:background-color .25s ease-out,border-color .25s ease-out}
+  .adv-group-title{font-size:13px;font-weight:800;color:var(--vartag-ink);letter-spacing:.4px;padding:10px 0 2px}
+  .adv-row{display:grid;grid-template-columns:1fr minmax(220px,340px);gap:6px 18px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}
+  .adv-row:last-child{border-bottom:0}
+  .adv-row .adv-name{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
+  .adv-row .adv-desc{color:var(--faint);font-size:12.5px;line-height:1.55;margin-top:4px}
+  .warn-row{background:var(--red-soft);border:1px solid var(--red-line);border-radius:14px;padding:16px;margin-top:14px;transition:background-color .25s ease-out,border-color .25s ease-out}
+  .qgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+  .qcard{display:block;width:100%;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:13px 14px;cursor:pointer;color:var(--ink);font-family:inherit;transition:border-color .25s ease-out,background-color .25s ease-out,transform .15s ease-out,color .25s ease-out}
+  .qcard:active{transform:scale(.97)}
+  .qcard .qtop{display:flex;align-items:center;gap:8px}
+  .qcard code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--accent-d);font-size:14.5px;font-weight:700}
+  .qcard .qcopy{margin-left:auto;width:30px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:var(--inset);border:1px solid var(--line2);color:var(--muted);position:relative;flex:none}
+  .qcard .qcopy .ic-copy,.qcard .qcopy .ic-check{transition:opacity .3s ease-out}
+  .qcard .qcopy .ic-check{position:absolute;opacity:0;color:var(--teal)}
+  .qcard.copied .qcopy .ic-copy{opacity:0}
+  .qcard.copied .qcopy .ic-check{opacity:1}
+  .qcard .qdesc{display:block;color:var(--muted);font-size:12.5px;margin-top:7px;line-height:1.5}
+  .qcard .qdone{font-size:12px;font-weight:700;color:var(--teal);opacity:0;transition:opacity .3s ease-out}
+  .qcard.copied .qdone{opacity:1}
+  .qcard-wide{grid-column:1/-1}
+  .qcard.rep-on{border-color:var(--accent);background:var(--accent-soft)}
+  .rep-badge{display:none;font-size:11px;font-weight:800;color:var(--accent-ink);background:var(--accent);border-radius:999px;padding:2px 8px;white-space:nowrap;line-height:1.6}
+  .qcard.rep-on .rep-badge{display:inline-flex}
+  .rep-hint{display:none;align-items:flex-start;gap:7px;font-size:13px;font-weight:700;color:var(--accent-d);background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:10px;padding:9px 12px;line-height:1.55;margin-top:10px}
+  .rep-hint.show{display:flex}
+  .cmdbox.flash{border-color:var(--accent);border-style:solid;box-shadow:0 0 0 5px var(--accent-flash)}
+  .adv-sub-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:var(--muted);letter-spacing:.3px;margin:18px 0 12px}
+
+  .fold-toggle{cursor:pointer}
+  .fold-toggle:hover{background:var(--hover-bg)!important;border-color:var(--line2)!important}
+  .fold-toggle .expand-hint{font-size:12px;color:var(--faint);font-weight:500;letter-spacing:.2px;white-space:nowrap}
+  .fold-toggle .chev{color:var(--accent)}
+  .argo-suggest{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;color:var(--vartag-ink);font-size:12px;line-height:1.55;margin-top:8px}
+  .merged-divider{height:1px;background:var(--line);margin:24px 0 20px}
+  .merged-card .install-head{margin-top:2px}
+  @media (max-width:640px){ .adv-row{grid-template-columns:1fr} }
+  @media (hover:hover){
+    .btn-primary:hover{background:var(--accent-d)}
+    .btn-ghost:hover{border-color:var(--accent)}
+    .proto:hover,.radio-card:hover{border-color:var(--line2)}
+    .proto.on:hover,.radio-card.on:hover{border-color:var(--accent)}
+    .seg button:hover{color:var(--ink)}
+    .seg button.on:hover{color:var(--accent-ink)}
+    .lamp-btn:hover{border-color:#EFC95E}
+    :root[data-theme="light"] .lamp-btn:hover{border-color:#6E4E04}
+  }
+  @media (max-width:640px){ .card{padding:16px;border-radius:16px} .wrap{padding:20px 12px 48px} .grid,.grid-sm,.grid-f{grid-template-columns:1fr} }
+  @media (prefers-reduced-motion:reduce){ *{transition:none!important} html{scroll-behavior:auto} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ══════════ 顶部 ══════════ -->
+  <header style="margin-bottom:26px">
+    <div style="height:5px;border-radius:999px;background:var(--top-grad);margin-bottom:20px"></div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <h1 style="font-size:42px;font-weight:900;letter-spacing:.5px;margin:0">AUV<span style="color:var(--accent)">一键脚本</span></h1>
+      <button type="button" id="lampBtn" class="lamp-btn auto" style="margin-left:auto" title="开灯 / 关灯" aria-label="开灯关灯开关">
+        <span class="lamp-face lamp-face-sun">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/><path d="M12 3.2v2.8" stroke-width="2.6"/><path d="M12 18v2.8" stroke-width="2.6"/><path d="M3.2 12h2.8" stroke-width="2.6"/><path d="M18 12h2.8" stroke-width="2.6"/><path d="M16.2 7.8l2-2" stroke-width="2.6"/><path d="M7.8 16.2l-2 2" stroke-width="2.6"/><path d="M7.8 7.8l-2-2" stroke-width="2.6"/><path d="M16.2 16.2l2 2" stroke-width="2.6"/></svg>
+          <span class="lamp-txt">开灯</span>
+        </span>
+        <span class="lamp-face lamp-face-moon">
+          <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" fill="currentColor"/></svg>
+          <span class="lamp-txt">关灯</span>
+        </span>
+        <span class="lamp-dot" aria-hidden="true"></span>
+      </button>
+    </div>
+    <p style="color:var(--muted);font-size:16px;margin:10px 0 0;line-height:1.6">一键搭建节点，Sing-box + Xray 双内核。照着下面 1 → 4 步勾完，命令自动拼好，复制到服务器上回车一次就行</p>
+  </header>
+
+  <!-- ══════════ 第 1 步：选协议 ══════════ -->
+  <section class="card" style="margin-bottom:18px">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">
+      <span class="step-badge">1</span>
+      <h2 style="font-size:20px;font-weight:800;margin:0">选你要的节点</h2>
+      <span id="protoCount" style="margin-left:auto;font-size:13px;color:var(--muted)"></span>
+    </div>
+    <p style="color:var(--muted);font-size:14px;margin:0 0 18px;line-height:1.6">推荐三个协议默认已勾好，新手照着装就行；其余按内核分成两组，按需再勾</p>
+
+    <p style="color:var(--faint);font-size:12.5px;margin:0 0 16px;line-height:1.6">端口默认留空，随机分配</p>
+
+    <div class="kernel-block">
+      <div class="kernel-head kernel-xray">
+        <i data-icon="zap" style="color:var(--accent);width:19px;height:19px"></i>
+        <h3>Xray 内核协议</h3>
+      </div>
+      <div id="group-xray" class="grid"></div>
+      <div class="adv-sub-title"><i data-icon="rocket" style="width:16px;height:16px"></i>XHTTP 系列</div>
+      <div id="group-xrayadv" class="grid"></div>
+    </div>
+
+    <div class="kernel-block">
+      <div class="kernel-head kernel-sb">
+        <i data-icon="signal" style="color:var(--kernel-sb-icon);width:19px;height:19px"></i>
+        <h3>Sing-box 内核协议</h3>
+      </div>
+      <div id="group-sb" class="grid"></div>
+      <div class="adv-sub-title"><i data-icon="rocket" style="width:16px;height:16px"></i>Naiveproxy</div>
+      <div id="group-sbadv" class="grid"></div>
+    </div>
+  </section>
+
+  <!-- ══════════ 第 2 步：Argo 隧道 ══════════ -->
+  <section class="card" style="margin-bottom:18px">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">
+      <span class="step-badge">2</span>
+      <h2 style="font-size:20px;font-weight:800;margin:0">ARGO隧道</h2>
+    </div>
+    <p style="color:var(--muted);font-size:14px;margin:0 0 16px;line-height:1.6">隧道 = 让节点借 Cloudflare 的门出入，服务器 IP 被封了也能连。三选一，不懂就选第一个。</p>
+    <div class="grid-sm" id="argoGroup">
+      <label class="radio-card on" data-argo="none">
+        <span style="display:flex;gap:10px;align-items:flex-start">
+          <input type="radio" name="argo" value="none" checked />
+          <span>
+            <span style="display:flex;align-items:center;gap:7px;font-weight:800;font-size:15px"><i data-icon="zap" style="width:17px;height:17px;color:var(--accent)"></i>不用隧道</span>
+            <span style="display:block;color:var(--muted);font-size:13px;margin-top:5px;line-height:1.55">节点直连，速度最快。大多数情况选这个。</span>
+            <span class="argo-suggest">建议：线路好的机器选这个，速度最快</span>
+          </span>
+        </span>
+      </label>
+      <label class="radio-card" data-argo="temp">
+        <span style="display:flex;gap:10px;align-items:flex-start">
+          <input type="radio" name="argo" value="temp" />
+          <span>
+            <span style="display:flex;align-items:center;gap:7px;font-weight:800;font-size:15px"><i data-icon="timer" style="width:17px;height:17px;color:var(--amber)"></i>临时隧道</span>
+            <span style="display:block;color:var(--muted);font-size:13px;margin-top:5px;line-height:1.55">地址每次重启都会变</span>
+            <span class="argo-suggest">建议：短期/临时使用</span>
+          </span>
+        </span>
+      </label>
+      <label class="radio-card" data-argo="fixed">
+        <span style="display:flex;gap:10px;align-items:flex-start">
+          <input type="radio" name="argo" value="fixed" />
+          <span>
+            <span style="display:flex;align-items:center;gap:7px;font-weight:800;font-size:15px"><i data-icon="anchor" style="width:17px;height:17px;color:var(--accent)"></i>固定隧道</span>
+            <span style="display:block;color:var(--muted);font-size:13px;margin-top:5px;line-height:1.55">地址固定不变，长期用选这个。需要你先在 CF 里建好隧道。</span>
+            <span class="argo-suggest">建议：长期使用推荐，地址固定不变</span>
+          </span>
+        </span>
+      </label>
+    </div>
+    <div style="max-width:520px;margin-top:16px">
+      <label class="flabel" for="agqc">隧道模式 <span class="vartag">agqc</span></label>
+      <select id="agqc" class="field">
+        <option value="">TCP 模式（默认）</option>
+        <option value="udp">UDP 模式</option>
+      </select>
+      <p class="fhint">临时隧道、固定隧道都按这个走，默认 TCP 就好。</p>
+    </div>
+    <div id="argoFixed" class="collapse">
+      <div class="grid-f" style="padding-top:16px">
+        <div>
+          <label class="flabel" for="agn">固定隧道域名 <span class="vartag">agn</span></label>
+          <input id="agn" class="field" type="text" placeholder="如 argo.你的域名.com" autocomplete="off" />
+          <p class="fhint">填入CF隧道里绑好的子域名</p>
+        </div>
+        <div>
+          <label class="flabel" for="agk">固定隧道 Token <span class="vartag">agk</span></label>
+          <input id="agk" class="field" type="text" placeholder="粘贴 eyJ 开头的那一长串" autocomplete="off" />
+          <p class="fhint">隧道token 隧道模式默认 TCP</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 第 3 步：订阅 ══════════ -->
+  <section class="card" style="margin-bottom:18px">
+    <div style="display:flex;align-items:center;gap:12px">
+      <span class="step-badge">3</span>
+      <h2 style="font-size:20px;font-weight:800;margin:0">要不要订阅链接？</h2>
+      <button type="button" id="subToggle" class="switchbtn" role="switch" aria-checked="false" aria-label="启用订阅链接"><span class="knob"></span></button>
+    </div>
+    <p style="color:var(--muted);font-size:14px;margin:10px 0 0;line-height:1.6"><b style="color:var(--ink)">关</b>（默认）= 只给你单个节点链接，自己导进客户端就完事。<b style="color:var(--ink)">开</b> = 多一条订阅链接，导进 Clash / 小火箭后，以后节点有变化点一下「更新订阅」就同步，不用重新导。</p>
+    <div id="subBody" class="collapse">
+      <div class="grid-f" style="padding-top:16px">
+        <div>
+          <label class="flabel" for="subid">订阅密码 <span class="vartag">subid</span></label>
+          <input id="subid" class="field" type="text" placeholder="留空 = 用 UUID 当密码" autocomplete="off" />
+        </div>
+        <div>
+          <label class="flabel" for="subpt">订阅端口 <span class="vartag">subpt</span></label>
+          <input id="subpt" class="field" type="text" inputmode="numeric" placeholder="留空 = 随机" autocomplete="off" />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 第 4 步：常用设置 ══════════ -->
+  <section class="card" style="margin-bottom:18px">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">
+      <span class="step-badge">4</span>
+      <h2 style="font-size:20px;font-weight:800;margin:0">常用设置</h2>
+    </div>
+    <p style="color:var(--muted);font-size:14px;margin:0 0 18px;line-height:1.6">就这 3 个，其余的都收在下面的高级设置里，<b style="color:var(--ink)">全部留空也能直接装</b>。</p>
+    <div class="grid-f">
+      <div>
+        <label class="flabel" for="uuid">UUID 密码 <span class="vartag">uuid</span></label>
+        <div style="display:flex;gap:8px">
+          <input id="uuid" class="field" type="text" placeholder="留空 = 每次随机生成" autocomplete="off" style="flex:1;min-width:0" />
+          <button id="genUuid" type="button" class="btn btn-primary" style="flex:none;padding:0 14px"><i data-icon="dices" style="width:17px;height:17px"></i>生成 UUID</button>
+        </div>
+        <p class="fhint">节点的总密码。想自己定一个，就点「生成 UUID」。</p>
+      </div>
+      <div>
+        <label class="flabel" for="namePrefix">节点名称前缀 <span class="vartag">name</span></label>
+        <input id="namePrefix" class="field" type="text" placeholder="如：大哥" autocomplete="off" />
+        <p class="fhint">给节点起个统一名头，填「大哥」，节点就叫「大哥-Hysteria2」，好认人。</p>
+      </div>
+      <div>
+        <label class="flabel" for="ippz">IPv4 / IPv6 导出 <span class="vartag">ippz</span></label>
+        <select id="ippz" class="field">
+          <option value="">自动（默认，推荐）</option>
+          <option value="4">仅 IPv4</option>
+          <option value="6">仅 IPv6</option>
+        </select>
+        <p class="fhint">节点链接里写哪种地址，纯 v6 的机器才需要改。</p>
+      </div>
+    </div>
+
+    <button id="advSetToggle" type="button" class="btn btn-ghost fold-toggle" style="width:100%;margin-top:22px;justify-content:space-between;padding:0 16px" aria-expanded="false">
+      <span style="display:inline-flex;align-items:center;gap:8px"><i data-icon="sliders" style="width:19px;height:19px"></i>高级设置</span>
+      <span style="display:inline-flex;align-items:center;gap:7px"><span class="expand-hint">点击展开</span><i data-icon="chevron" class="chev" style="width:20px;height:20px"></i></span>
+    </button>
+    <div id="advSetBody" class="collapse">
+      <div class="adv-group">
+        <div class="adv-group-title">伪装与证书</div>
+        <div class="adv-row">
+          <div>
+            <label class="adv-name" for="reym">Reality 域名 <span class="vartag">reym</span></label>
+            <p class="adv-desc">Reality 借壳伪装的大网站，留空就行。</p>
+          </div>
+          <input id="reym" class="field" type="text" placeholder="留空默认 apple.com" autocomplete="off" />
+        </div>
+        <div class="adv-row">
+          <div>
+            <label class="adv-name" for="alns">域名 IP 证书 TLS <span class="vartag">alns</span></label>
+            <p class="adv-desc">Hy2 / TUIC 这些用自签证书就够，一般不用开。</p>
+          </div>
+          <select id="alns" class="field">
+            <option value="">关闭（默认）</option>
+            <option value="y">开启，自动申请真证书</option>
+          </select>
+        </div>
+      </div>
+      <div class="adv-group">
+        <div class="adv-group-title">出口与优选</div>
+        <div class="adv-row">
+          <div>
+            <label class="adv-name" for="warp">套 WARP 出站 <span class="vartag">warp</span></label>
+            <p class="adv-desc">换个出口 IP，能解锁一部分认 IP 的网站。</p>
+          </div>
+          <select id="warp" class="field">
+            <option value="">不用（服务器本人 IP 出站）</option>
+            <option value="s">WARP IPv4 出站</option>
+            <option value="x">WARP IPv6 出站</option>
+          </select>
+        </div>
+        <div class="adv-row">
+          <div>
+            <label class="adv-name" for="cfip">CDN 优选 IP 域名 <span class="vartag">cfip</span></label>
+            <p class="adv-desc">玩 CDN 套娃时用的优选入口，普通人用不上。</p>
+          </div>
+          <input id="cfip" class="field" type="text" placeholder="留空默认优选域名" autocomplete="off" />
+        </div>
+        <div class="adv-row">
+          <div>
+            <label class="adv-name" for="cdnym">CF 解析 IP 的域名 <span class="vartag">cdnym</span></label>
+            <p class="adv-desc">回源 CDN 时用，让 CF 绕一圈还能找到你家门。</p>
+          </div>
+          <input id="cdnym" class="field" type="text" placeholder="指向你服务器 IP 的域名" autocomplete="off" />
+        </div>
+      </div>
+      <div class="adv-group">
+        <div class="adv-group-title">其他</div>
+        <div class="adv-row">
+          <div>
+            <label class="adv-name" for="hyjpt">Hy2 端口跳跃 <span class="vartag">hyjpt</span></label>
+            <p class="adv-desc">Hy2 被限速时再开，在一串端口之间跳来跳去。</p>
+          </div>
+          <input id="hyjpt" class="field" type="text" placeholder="如 20000-30000，留空不跳" autocomplete="off" />
+        </div>
+      </div>
+      <div class="warn-row">
+        <div class="adv-row" style="border-bottom:0;padding:0">
+          <div>
+            <label class="adv-name" for="oap" style="color:var(--red)"><i data-icon="alert" style="width:17px;height:17px"></i>开放所有端口 <span class="vartag">oap</span></label>
+          </div>
+          <select id="oap" class="field">
+            <option value="">关闭（默认，推荐）</option>
+            <option value="y">开启，把防火墙的门全打开</option>
+          </select>
+        </div>
+        <p style="font-size:12.5px;margin:10px 0 0;line-height:1.55;color:var(--red-ink)">警告：这会把服务器防火墙的门全打开，不安全。脚本本来就会自动开它需要的那几个口，<b>普通机器千万别开</b>，只有端口受限的特殊容器机才用。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 快捷命令 + 安装命令（合并为一张大卡片） ══════════ -->
+  <section class="card merged-card" style="margin-bottom:18px">
+    <div style="display:flex;align-items:center;gap:9px;margin-bottom:6px;flex-wrap:wrap">
+      <i data-icon="keyboard" style="color:var(--accent);width:19px;height:19px"></i>
+      <h2 style="font-size:17px;font-weight:800;margin:0">装完之后，在服务器上用这些快捷命令</h2>
+      <span style="font-size:12px;color:var(--accent-d);border:1px solid var(--accent-line);background:var(--accent-soft);border-radius:999px;padding:2px 9px;font-weight:700">命令名 agsx · 暂定</span>
+    </div>
+    <p style="color:var(--muted);font-size:13.5px;margin:0 0 14px;line-height:1.6">装好后不用再记长命令，SSH 里敲这几个短的就行。<b style="color:var(--ink)">点任意一张卡片就能复制这条命令。</b></p>
+    <div class="qgrid" id="quickGrid"></div>
+    <p style="color:var(--faint);font-size:12.5px;margin:16px 0 0;line-height:1.6">这是界面原型，命令拼法和排版先给您看效果；脚本本体还没开工，项目名、仓库地址、快捷命令名都等您拍板。</p>
+    <div class="merged-divider" role="separator" aria-hidden="true"></div>
+    <div class="install-head" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <span class="step-badge">5</span>
+      <h2 style="font-size:20px;font-weight:800;margin:0">你的安装命令</h2>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:10px">
+        <span style="font-size:13px;color:var(--muted)">下载方式</span>
+        <div class="seg" role="group" aria-label="命令类型">
+          <button type="button" id="segCurl" class="on">curl</button>
+          <button type="button" id="segWget">wget</button>
+        </div>
+      </div>
+    </div>
+    <p style="color:var(--muted);font-size:14px;margin:10px 0 10px;line-height:1.6">上面勾什么，这里就实时变什么。复制好，粘贴到服务器的 SSH 里，<b style="color:var(--ink)">回车一次就开始装</b>。这个框<b style="color:var(--ink)">可以直接编辑</b>，也可以把以前保存的命令<b style="color:var(--ink)">粘贴进来</b>，上面的设置会自动还原。</p>
+    <div id="backfillMsg" class="backfill-msg" role="status"><span aria-hidden="true">✓</span><span>已按粘贴的命令还原上面的设置，检查一下再改，改完复制新命令去跑 <b>agsx rep</b> 就行。</span></div>
+    <div class="cmd-status" aria-live="polite">
+      <span id="manualBadge" class="manual-badge">已手动编辑 · 以框里内容为准</span>
+      <button id="regenBtn" type="button" class="regen-btn">上方设置已变化，点此按上方设置重新生成</button>
+    </div>
+    <div class="cmd-wrap">
+      <textarea id="cmdOut" class="cmdbox" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="安装命令，可直接编辑，也可粘贴以前保存的命令自动还原设置" placeholder="安装命令会显示在这里，也可以把以前保存的命令粘贴进来"></textarea>
+    </div>
+    <div id="repHint" class="rep-hint" role="status"><span aria-hidden="true">✓</span><span><b>rep 已加到命令最后</b>：改完上面的设置，复制整条命令到服务器上跑，就会按新设置更新已装的节点。再点一次上面的「agsx rep」卡片可以取消。</span></div>
+    <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+      <button id="copyBtn" type="button" class="btn btn-primary" style="flex:1;min-width:180px;min-height:52px;font-size:16px"><i data-icon="copy" style="width:19px;height:19px"></i><span id="copyLabel">复制命令</span></button>
+      <button id="resetBtn" type="button" class="btn btn-ghost" style="min-height:52px;padding:0 22px"><i data-icon="reset" style="width:17px;height:17px"></i>重置</button>
+    </div>
+    <p style="color:var(--faint);font-size:12.5px;margin:12px 0 0;line-height:1.6">这条命令建议存好，以后想改设置直接把命令粘贴回这个框直接修改配置即可！</p>
+  </section>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ── 本地小图标（描边风格，不依赖任何外网资源）──
+  var ICONS = {
+    shield:'<path d="M20 13c0 5-3.5 7.5-7.7 9a.6.6 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 .7-1c2.5-.7 4.9-1.7 6.8-2.9a1 1 0 0 1 1 0c1.9 1.2 4.3 2.2 6.8 2.9a1 1 0 0 1 .7 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+    star:'<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    signal:'<path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/>',
+    rocket:'<path d="M12 2.5c2.8 2.2 4.5 5.6 4.5 9.5l-4.5 4-4.5-4c0-3.9 1.7-7.3 4.5-9.5z"/><circle cx="12" cy="9" r="1.8"/><path d="M7.6 11.5 5 14.5M16.4 11.5 19 14.5"/><path d="M12 16v3.5"/>',
+    chevron:'<path d="m6 9 6 6 6-6"/>',
+    zap:'<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    timer:'<circle cx="12" cy="13" r="8"/><path d="M12 9.5V13l2.5 2.5"/><path d="M9 2.5h6"/>',
+    anchor:'<circle cx="12" cy="5" r="3"/><path d="M12 22V8"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/>',
+    dices:'<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r=".6" fill="currentColor"/><circle cx="15.5" cy="8.5" r=".6" fill="currentColor"/><circle cx="8.5" cy="15.5" r=".6" fill="currentColor"/><circle cx="15.5" cy="15.5" r=".6" fill="currentColor"/>',
+    sliders:'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.2" style="fill:var(--panel)"/><circle cx="15" cy="12" r="2.2" style="fill:var(--panel)"/><circle cx="7" cy="18" r="2.2" style="fill:var(--panel)"/>',
+    sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    lampsun:'<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/><path d="M12 3.2v2.8" stroke-width="2.6"/><path d="M12 18v2.8" stroke-width="2.6"/><path d="M3.2 12h2.8" stroke-width="2.6"/><path d="M18 12h2.8" stroke-width="2.6"/><path d="M16.2 7.8l2-2" stroke-width="2.6"/><path d="M7.8 16.2l-2 2" stroke-width="2.6"/><path d="M7.8 7.8l-2-2" stroke-width="2.6"/><path d="M16.2 16.2l2 2" stroke-width="2.6"/>',
+    moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" fill="currentColor" stroke="none"/>',
+    sunmoon:'<path d="M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    alert:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    terminal:'<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+    copy:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    check:'<path d="M20 6 9 17l-5-5"/>',
+    reset:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    keyboard:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/>'
+  };
+  document.querySelectorAll("[data-icon]").forEach(function(el){
+    var name = el.getAttribute("data-icon");
+    if (!ICONS[name]) return;
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("class", "ic " + (el.getAttribute("class") || ""));
+    if (el.getAttribute("style")) svg.setAttribute("style", el.getAttribute("style"));
+    svg.innerHTML = ICONS[name];
+    el.parentNode.replaceChild(svg, el);
+  });
+
+  // ── 开关灯：自动 / 白天 / 黑夜 ──
+  var themeMode = document.documentElement.getAttribute("data-theme-mode") || "auto";
+  if (themeMode !== "light" && themeMode !== "dark" && themeMode !== "auto") themeMode = "auto";
+  function resolvedTheme(){
+    if (themeMode === "light") return "light";
+    if (themeMode === "dark") return "dark";
+    try {
+      var h = new Date().getHours();
+      return (h >= 7 && h < 19) ? "light" : "dark";
+    } catch(e) {
+      return (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
+    }
+  }
+  function applyTheme(){
+    var t = resolvedTheme();
+    document.documentElement.setAttribute("data-theme", t);
+    document.documentElement.setAttribute("data-theme-mode", themeMode);
+    var meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) meta.setAttribute("content", t);
+    var btn = document.getElementById("lampBtn");
+    if (btn) {
+      btn.classList.toggle("auto", themeMode === "auto");
+      if (themeMode === "auto") {
+        btn.title = "现在是自动模式：按时间自己变亮变暗（点一下开灯/关灯，双击回自动）";
+        btn.setAttribute("aria-label", "自动模式，点一下开灯或关灯，双击回自动");
+      } else if (t === "light") {
+        btn.title = "现在是白天（手动）：点一下关灯变黑夜，双击回自动";
+        btn.setAttribute("aria-label", "现在是白天，点一下关灯，双击回自动");
+      } else {
+        btn.title = "现在是黑夜（手动）：点一下开灯变白天，双击回自动";
+        btn.setAttribute("aria-label", "现在是黑夜，点一下开灯，双击回自动");
+      }
+    }
+    var hint = document.getElementById("themeHint");
+    if (hint) {
+      if (themeMode === "auto") hint.textContent = "开关灯：点一下右上角按钮开灯/关灯，双击回自动。按钮右上角绿点亮着就是自动中——早上 7 点到晚上 7 点自动变亮，其余时间自动变暗（现在是" + (t === "light" ? "白天" : "黑夜") + "）。";
+      else if (themeMode === "light") hint.textContent = "开关灯：现在是手动白天，点一下右上角按钮关灯变黑夜，双击回自动（按时间自己切换）。";
+      else hint.textContent = "开关灯：现在是手动黑夜，点一下右上角按钮开灯变白天，双击回自动（按时间自己切换）。";
+    }
+  }
+  function setThemeMode(m){
+    themeMode = m;
+    try { localStorage.setItem("ausbx-theme-mode", themeMode); } catch(e){}
+    applyTheme();
+  }
+  var lampBtn = document.getElementById("lampBtn");
+  var lampTimer = null;
+  if (lampBtn) {
+    lampBtn.addEventListener("click", function(){
+      if (lampTimer) {
+        // 260ms 内的第二下 = 双击，回自动
+        clearTimeout(lampTimer);
+        lampTimer = null;
+        setThemeMode("auto");
+      } else {
+        // 先等一下确认不是双击，再手动开/关灯
+        lampTimer = setTimeout(function(){
+          lampTimer = null;
+          setThemeMode(resolvedTheme() === "light" ? "dark" : "light");
+        }, 260);
+      }
+    });
+  }
+  applyTheme();
+  setInterval(function(){ if (themeMode === "auto") applyTheme(); }, 60000);
+  if (window.matchMedia) {
+    try {
+      var mq = window.matchMedia("(prefers-color-scheme: dark)");
+      if (mq && mq.addEventListener) mq.addEventListener("change", function(){ if (themeMode === "auto") applyTheme(); });
+    } catch(e){}
+  }
+
+  var REPO = "https://raw.githubusercontent.com/auv/ausbx/main/ausbx.sh";
+
+  var PROTOCOLS = [
+    {g:"xray", v:"vlpt", name:"Vless-tcp-reality-enc", desc:"主力直连节点，伪装强、速度稳", on:true, rec:true},
+    {g:"xray", v:"vwpt", name:"Vless-ws-enc", desc:"备用节点，配下面的 Argo 隧道用，IP 被封也能连", on:true, rec:true},
+    {g:"xray", v:"vipt", name:"Vless-tcp-vision-tls", desc:"自有域名证书直连"},
+    {g:"xray", v:"wtpt", name:"Vless-ws-tls", desc:"兼容性最好，老客户端都认"},
+    {g:"xrayadv", v:"xhpt", name:"Vless-xhttp-reality-enc", desc:"XHTTP 新传输 + Reality，抗封锁更强"},
+    {g:"xrayadv", v:"vxpt", name:"Vless-xhttp-enc", desc:"走 Argo 固定隧道的 XHTTP 节点"},
+    {g:"xrayadv", v:"xupt", name:"Vless-xhttp-tls-UDP", desc:"域名证书版 XHTTP，能套 CDN 优选的高阶玩法"},
+    {g:"xrayadv", v:"xcpt", name:"Vless-xhttp-tls-TCP/UDP", desc:"域名证书版 XHTTP（TCP+UDP），能套 CDN 优选"},
+    {g:"sb", v:"hypt", name:"Hysteria2", desc:"抢网速的高手，晚高峰、网络挤的时候用它", on:true, rec:true},
+    {g:"sb", v:"vmpt", name:"Vmess-ws", desc:"老协议，给 Argo 隧道当备选，新手不用勾"},
+    {g:"sb", v:"tupt", name:"Tuic", desc:"和 Hy2 同类的抢速协议，二选一即可"},
+    {g:"sb", v:"anpt", name:"AnyTLS", desc:"新式直连，伪装成正常网页流量"},
+    {g:"sb", v:"snpt", name:"Snell-v6", desc:"Surge 用户专用，别人用不上"},
+    {g:"sb", v:"arpt", name:"Any-reality", desc:"AnyTLS 的 Reality 版搭档"},
+    {g:"sb", v:"sspt", name:"Shadowsocks-2022", desc:"老牌简单协议，软路由、老设备兼容好"},
+    {g:"sb", v:"sopt", name:"Socks5", desc:"不是给客户端连的，是给别的软件当出口用的"},
+    {g:"sbadv", v:"nvpt", name:"Naiveproxy", desc:"伪装成真 Chrome 浏览器，需要证书开关配合"}
+  ];
+
+  var state = { method:"curl", sub:false, repOn:false };
+  var manualEdited = false;
+  var controlsChangedWhileManual = false;
+  var $ = function(id){ return document.getElementById(id); };
+
+  // ── 渲染协议卡片 ──
+  PROTOCOLS.forEach(function(p){
+    var host = $("group-" + p.g);
+    var card = document.createElement("div");
+    card.className = "proto" + (p.on ? " on" : "");
+    card.innerHTML =
+      '<input type="checkbox" data-var="' + p.v + '" ' + (p.on ? "checked" : "") + ' aria-label="启用 ' + p.name + '" />' +
+      '<div style="flex:1;min-width:0">' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+          '<span style="font-weight:800;font-size:15px">' + p.name + '</span>' +
+          '<span class="vartag">' + p.v + '</span>' +
+          (p.rec ? '<span class="rec-badge">推荐</span>' : '') +
+        '</div>' +
+        '<p style="color:var(--muted);font-size:13px;margin:5px 0 0;line-height:1.55">' + p.desc + '</p>' +
+        '<input class="field port" type="text" inputmode="numeric" data-port="' + p.v + '" placeholder="端口：留空 = 随机，最省心" autocomplete="off" />' +
+      '</div>';
+    host.appendChild(card);
+    var cb = card.querySelector("input[type=checkbox]");
+    cb.addEventListener("change", function(){
+      card.classList.toggle("on", cb.checked);
+      update();
+    });
+    card.querySelector("[data-port]").addEventListener("input", update);
+  });
+
+  // ── 折叠区（关闭时 display:none，打开时高度过渡 250ms）──
+  function setCollapse(body, open){
+    if (open) {
+      if (body.classList.contains("open")) return;
+      body.classList.add("open");
+      body.style.maxHeight = "0px";
+      requestAnimationFrame(function(){
+        body.style.transition = "max-height .25s ease-out";
+        body.style.maxHeight = body.scrollHeight + "px";
+        setTimeout(function(){ if (body.classList.contains("open")) body.style.maxHeight = "none"; }, 280);
+      });
+    } else {
+      if (!body.classList.contains("open")) return;
+      body.style.transition = "max-height .25s ease-out";
+      body.style.maxHeight = body.scrollHeight + "px";
+      requestAnimationFrame(function(){
+        body.style.maxHeight = "0px";
+        setTimeout(function(){ body.classList.remove("open"); body.style.maxHeight = ""; body.style.transition = ""; }, 280);
+      });
+    }
+  }
+  function bindCollapse(btnId, bodyId){
+    var btn = $(btnId), body = $(bodyId);
+    btn.addEventListener("click", function(){
+      var willOpen = !body.classList.contains("open");
+      btn.classList.toggle("openbtn", willOpen);
+      btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      var hint = btn.querySelector(".expand-hint");
+      if (hint) hint.textContent = willOpen ? "点击收起" : "点击展开";
+      setCollapse(body, willOpen);
+    });
+  }
+  bindCollapse("advSetToggle", "advSetBody");
+
+  // ── Argo 单选 ──
+  var argoRadios = document.querySelectorAll('input[name="argo"]');
+  function argoVal(){
+    for (var i=0;i<argoRadios.length;i++) if (argoRadios[i].checked) return argoRadios[i].value;
+    return "none";
+  }
+  argoRadios.forEach(function(r){
+    r.addEventListener("change", function(){
+      document.querySelectorAll("#argoGroup .radio-card").forEach(function(c){
+        c.classList.toggle("on", c.getAttribute("data-argo") === argoVal());
+      });
+      setCollapse($("argoFixed"), argoVal() === "fixed");
+      update();
+    });
+  });
+
+  // ── 订阅开关 ──
+  $("subToggle").addEventListener("click", function(){
+    state.sub = !state.sub;
+    this.setAttribute("aria-checked", state.sub ? "true" : "false");
+    setCollapse($("subBody"), state.sub);
+    update();
+  });
+
+  // ── curl / wget 切换 ──
+  function setMethod(m){
+    state.method = m;
+    $("segCurl").classList.toggle("on", m === "curl");
+    $("segWget").classList.toggle("on", m === "wget");
+    update();
+  }
+  $("segCurl").addEventListener("click", function(){ setMethod("curl"); });
+  $("segWget").addEventListener("click", function(){ setMethod("wget"); });
+
+  // ── 生成 UUID ──
+  $("genUuid").addEventListener("click", function(){
+    var u;
+    if (window.crypto && crypto.randomUUID) { u = crypto.randomUUID(); }
+    else {
+      u = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c){
+        var r = Math.random()*16|0, v = c === "x" ? r : (r&0x3|0x8);
+        return v.toString(16);
+      });
+    }
+    $("uuid").value = u;
+    update();
+  });
+
+  // ── 所有文本/下拉变化都刷新命令 ──
+  ["uuid","namePrefix","ippz","reym","warp","cfip","cdnym","hyjpt","alns","oap","agn","agk","agqc","subid","subpt"].forEach(function(id){
+    $(id).addEventListener("input", update);
+    $(id).addEventListener("change", update);
+  });
+
+  function q(v){ return '"' + String(v).replace(/"/g, "") + '"'; }
+
+  function buildCommand(){
+    var parts = [];
+    PROTOCOLS.forEach(function(p){
+      var cb = document.querySelector('input[data-var="' + p.v + '"]');
+      if (cb && cb.checked) {
+        var port = document.querySelector('input[data-port="' + p.v + '"]').value.trim();
+        parts.push(p.v + "=" + q(port));
+      }
+    });
+    var uuid = $("uuid").value.trim();       if (uuid) parts.push("uuid=" + q(uuid));
+    var nm = $("namePrefix").value.trim();   if (nm) parts.push("name=" + q(nm));
+    var ippz = $("ippz").value;              if (ippz) parts.push("ippz=" + q(ippz));
+    var reym = $("reym").value.trim();       if (reym) parts.push("reym=" + q(reym));
+    var warp = $("warp").value;              if (warp) parts.push("warp=" + q(warp));
+    var cfip = $("cfip").value.trim();       if (cfip) parts.push("cfip=" + q(cfip));
+    var cdnym = $("cdnym").value.trim();     if (cdnym) parts.push("cdnym=" + q(cdnym));
+    var hyjpt = $("hyjpt").value.trim();     if (hyjpt) parts.push("hyjpt=" + q(hyjpt));
+    var alns = $("alns").value;              if (alns) parts.push("alns=" + q(alns));
+    var oap = $("oap").value;                if (oap) parts.push("oap=" + q(oap));
+
+    var av = argoVal();
+    if (av === "temp") { parts.push('argo="y"'); }
+    if (av === "fixed") {
+      parts.push('argo="y"');
+      var agn = $("agn").value.trim(); if (agn) parts.push("agn=" + q(agn));
+      var agk = $("agk").value.trim(); if (agk) parts.push("agk=" + q(agk));
+    }
+    if (av !== "none") {
+      var agqc = $("agqc").value; if (agqc) parts.push("agqc=" + q(agqc));
+    }
+    if (state.sub) {
+      parts.push('sub="y"');
+      var subid = $("subid").value.trim(); if (subid) parts.push("subid=" + q(subid));
+      var subpt = $("subpt").value.trim(); if (subpt) parts.push("subpt=" + q(subpt));
+    }
+
+    var dl = state.method === "curl" ? "bash <(curl -Ls " + REPO + ")" : "bash <(wget -qO- " + REPO + ")";
+    var cmd = (parts.length ? parts.join(" ") + " " : "") + dl;
+    if (state.repOn) cmd += " rep";
+    return cmd;
+  }
+
+  function refreshCmdMeta(){
+    var badge = $("manualBadge"), regen = $("regenBtn");
+    if (badge) badge.classList.toggle("show", manualEdited);
+    if (regen) regen.classList.toggle("show", manualEdited && controlsChangedWhileManual);
+  }
+  function hideBackfillMsg(){ var m = $("backfillMsg"); if (m) m.classList.remove("show"); }
+  function showBackfillMsg(){ var m = $("backfillMsg"); if (m) m.classList.add("show"); }
+
+  function update(){
+    var n = document.querySelectorAll('input[data-var]:checked').length;
+    $("protoCount").textContent = "已选 " + n + " 个协议";
+    if (manualEdited) {
+      // 用户手动编辑优先：上方变化不覆盖框内文本，只提示可重新生成
+      controlsChangedWhileManual = true;
+      refreshCmdMeta();
+      return;
+    }
+    $("cmdOut").value = buildCommand();
+    refreshCmdMeta();
+  }
+
+  // ── 粘贴回填：解析命令开头的 变量="值" 并还原上方表单 ──
+  function parseLeadingVars(text){
+    if (!text) return null;
+    var bashIdx = text.indexOf("bash <(");
+    var head = bashIdx >= 0 ? text.slice(0, bashIdx) : text;
+    // 只认开头连续出现的 变量="值" / 变量='值' / 变量=值
+    var vars = {};
+    var count = 0;
+    var re = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+))/;
+    var rest = head;
+    while (rest && rest.trim()) {
+      var m = rest.match(re);
+      if (!m) break;
+      var val = (m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : (m[4] || "")));
+      vars[m[1]] = val;
+      count++;
+      rest = rest.slice(m[0].length);
+    }
+    if (!count) return null;
+    // 至少要像一条安装命令：含协议变量，或含 bash 下载段，或含已知变量
+    var known = ["uuid","name","ippz","reym","warp","cfip","cdnym","hyjpt","alns","oap","agn","agk","agqc","argo","sub","subid","subpt"];
+    var hasKnown = Object.keys(vars).some(function(k){ return known.indexOf(k) >= 0 || PROTOCOLS.some(function(p){ return p.v === k; }); });
+    if (!hasKnown && bashIdx < 0) return null;
+    return vars;
+  }
+
+  function syncProtoCards(){
+    PROTOCOLS.forEach(function(p){
+      var cb = document.querySelector('input[data-var="' + p.v + '"]');
+      if (cb) cb.closest(".proto").classList.toggle("on", cb.checked);
+    });
+  }
+  function syncArgoUI(){
+    var av = argoVal();
+    document.querySelectorAll("#argoGroup .radio-card").forEach(function(c){
+      c.classList.toggle("on", c.getAttribute("data-argo") === av);
+    });
+    setCollapse($("argoFixed"), av === "fixed");
+  }
+  function syncSubUI(){
+    $("subToggle").setAttribute("aria-checked", state.sub ? "true" : "false");
+    setCollapse($("subBody"), state.sub);
+  }
+  function setField(id, val){ var el = $(id); if (el) el.value = (val === undefined || val === null) ? "" : val; }
+
+  function applyVars(vars, fullText){
+    var protoVars = {};
+    PROTOCOLS.forEach(function(p){ protoVars[p.v] = p; });
+    var hasProto = Object.keys(vars).some(function(k){ return !!protoVars[k]; });
+    if (hasProto) {
+      PROTOCOLS.forEach(function(p){
+        var cb = document.querySelector('input[data-var="' + p.v + '"]');
+        var portEl = document.querySelector('input[data-port="' + p.v + '"]');
+        if (Object.prototype.hasOwnProperty.call(vars, p.v)) {
+          cb.checked = true;
+          portEl.value = vars[p.v] || "";
+        } else {
+          cb.checked = false;
+          portEl.value = "";
+        }
+      });
+      syncProtoCards();
+    }
+    // 普通字段：出现则填入，未出现则清空（还原成这条命令当时的状态）
+    setField("uuid", vars.uuid || "");
+    setField("namePrefix", vars.name || "");
+    setField("ippz", vars.ippz || "");
+    setField("reym", vars.reym || "");
+    setField("warp", vars.warp || "");
+    setField("cfip", vars.cfip || "");
+    setField("cdnym", vars["cdnym"] || "");
+    setField("hyjpt", vars.hyjpt || "");
+    setField("alns", vars.alns || "");
+    setField("oap", vars.oap || "");
+    setField("subid", vars.subid || "");
+    setField("subpt", vars.subpt || "");
+    // 隧道
+    var argoOn = (vars.argo === "y" || vars.argo === "yes" || vars.argo === "true");
+    var targetArgo = "none";
+    if (argoOn) targetArgo = (vars.agn || vars.agk) ? "fixed" : "temp";
+    var radio = document.querySelector('input[name="argo"][value="' + targetArgo + '"]');
+    if (radio) radio.checked = true;
+    setField("agn", vars.agn || "");
+    setField("agk", vars.agk || "");
+    setField("agqc", vars.agqc === "udp" ? "udp" : "");
+    syncArgoUI();
+    // 订阅
+    state.sub = (vars.sub === "y" || vars.sub === "yes" || vars.sub === "true");
+    // 若有 subid/subpt 但没写 sub，也视为开启订阅
+    if (!state.sub && (vars.subid || vars.subpt)) state.sub = true;
+    syncSubUI();
+    // 下载方式
+    if (fullText && fullText.indexOf("wget") >= 0) {
+      state.method = "wget";
+    } else if (fullText && fullText.indexOf("curl") >= 0) {
+      state.method = "curl";
+    }
+    $("segCurl").classList.toggle("on", state.method === "curl");
+    $("segWget").classList.toggle("on", state.method === "wget");
+    // 命令末尾带 rep 时，rep 卡片同步为已启用
+    state.repOn = fullText ? /\srep\s*$/.test(fullText) : false;
+    syncRepUI();
+  }
+
+  function tryBackfill(text){
+    var vars = parseLeadingVars(text);
+    if (!vars) return false;
+    applyVars(vars, text);
+    manualEdited = false;
+    controlsChangedWhileManual = false;
+    $("cmdOut").value = buildCommand();
+    var n = document.querySelectorAll('input[data-var]:checked').length;
+    $("protoCount").textContent = "已选 " + n + " 个协议";
+    refreshCmdMeta();
+    showBackfillMsg();
+    return true;
+  }
+
+  // ── 命令框：可编辑 + 粘贴回填 ──
+  (function(){
+    var ta = $("cmdOut");
+    ta.addEventListener("paste", function(){
+      // 等粘贴内容落入框内再解析
+      setTimeout(function(){ tryBackfill(ta.value); }, 0);
+    });
+    ta.addEventListener("input", function(e){
+      if (e && e.inputType === "insertFromPaste") {
+        if (tryBackfill(ta.value)) return;
+      }
+      hideBackfillMsg();
+      state.repOn = /\srep\s*$/.test(ta.value);
+      syncRepUI();
+      if (ta.value === buildCommand()) {
+        manualEdited = false;
+        controlsChangedWhileManual = false;
+      } else {
+        manualEdited = true;
+        // 刚开始手改时先不弹重新生成按钮，等上方控件再变化时才弹（update 里置位）
+      }
+      refreshCmdMeta();
+    });
+    $("regenBtn").addEventListener("click", function(){
+      manualEdited = false;
+      controlsChangedWhileManual = false;
+      hideBackfillMsg();
+      ta.value = buildCommand();
+      refreshCmdMeta();
+      ta.focus();
+    });
+  })();
+
+  // ── 通用复制 ──
+  function copyText(text, done){
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); } catch(e){}
+      document.body.removeChild(ta); done();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else { fallback(); }
+  }
+  function svgIcon(paths, cls, size){
+    return '<svg class="' + cls + '" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg>';
+  }
+
+  // ── 快捷命令小卡片（rep 固定排最后）──
+  var QUICK = [
+    {cmd:"agsx list", desc:"节点显示命令"},
+    {cmd:"agsx res", desc:"重启脚本命令"},
+    {cmd:"agsx del", desc:"卸载脚本命令"},
+    {cmd:"agsx upx", desc:"升级 Xray 内核"},
+    {cmd:"agsx ups", desc:"升级 Sing-box 内核"},
+    {cmd:"agsx upa", desc:"升级 Argo 内核"},
+    {cmd:"agsx rep", desc:"改完设置重跑——点这张卡，rep 会加到下面命令的最后，整条命令带到服务器跑就生效", wide:true, rep:true}
+  ];
+
+  // ── agsx rep：开关式，把 rep 追加到安装命令末尾 ──
+  function syncRepUI(){
+    var card = $("repCard");
+    if (card) {
+      card.classList.toggle("rep-on", state.repOn);
+      card.setAttribute("aria-pressed", state.repOn ? "true" : "false");
+    }
+    var hint = $("repHint");
+    if (hint) hint.classList.toggle("show", state.repOn);
+  }
+  function flashCmd(){
+    var ta = $("cmdOut");
+    ta.classList.remove("flash");
+    void ta.offsetWidth;
+    ta.classList.add("flash");
+    setTimeout(function(){ ta.classList.remove("flash"); }, 1100);
+  }
+  function toggleRep(){
+    state.repOn = !state.repOn;
+    var ta = $("cmdOut");
+    if (manualEdited) {
+      var v = ta.value.replace(/\s+$/, "");
+      if (state.repOn) { if (!/\srep$/.test(v)) ta.value = v + " rep"; }
+      else { ta.value = v.replace(/\s+rep$/, ""); }
+    } else {
+      ta.value = buildCommand();
+    }
+    syncRepUI();
+    if (state.repOn) flashCmd();
+  }
+
+  QUICK.forEach(function(item){
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "qcard" + (item.wide ? " qcard-wide" : "");
+    if (item.rep) {
+      b.id = "repCard";
+      b.setAttribute("aria-label", "把 rep 加到安装命令最后（改完设置重跑用）");
+      b.setAttribute("aria-pressed", "false");
+      b.innerHTML =
+        '<span class="qtop"><code>' + item.cmd + '</code>' +
+        '<span class="rep-badge">已加到命令</span></span>' +
+        '<span class="qdesc">' + item.desc + '</span>';
+      b.addEventListener("click", toggleRep);
+      $("quickGrid").appendChild(b);
+      return;
+    }
+    b.setAttribute("aria-label", "复制命令 " + item.cmd);
+    b.innerHTML =
+      '<span class="qtop"><code>' + item.cmd + '</code>' +
+      '<span class="qdone">已复制</span>' +
+      '<span class="qcopy">' + svgIcon(ICONS.copy, "ic-copy", 15) + svgIcon(ICONS.check, "ic-check", 15) + '</span></span>' +
+      '<span class="qdesc">' + item.desc + '</span>';
+    var t = null;
+    b.addEventListener("click", function(){
+      copyText(item.cmd, function(){
+        b.classList.add("copied");
+        if (t) clearTimeout(t);
+        t = setTimeout(function(){ b.classList.remove("copied"); }, 1800);
+      });
+    });
+    $("quickGrid").appendChild(b);
+  });
+
+  // ── 复制安装命令 ──
+  var copyTimer = null;
+  $("copyBtn").addEventListener("click", function(){
+    var current = $("cmdOut").value || buildCommand();
+    copyText(current, function(){
+      $("copyLabel").textContent = "已复制，去 SSH 里粘贴吧";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(function(){ $("copyLabel").textContent = "复制命令"; }, 2200);
+    });
+  });
+
+  // ── 重置 ──
+  $("resetBtn").addEventListener("click", function(){
+    manualEdited = false;
+    controlsChangedWhileManual = false;
+    hideBackfillMsg();
+    refreshCmdMeta();
+    PROTOCOLS.forEach(function(p){
+      var cb = document.querySelector('input[data-var="' + p.v + '"]');
+      cb.checked = !!p.on;
+      cb.closest(".proto").classList.toggle("on", !!p.on);
+      document.querySelector('input[data-port="' + p.v + '"]').value = "";
+    });
+    ["uuid","namePrefix","reym","cfip","cdnym","hyjpt","agn","agk","subid","subpt"].forEach(function(id){ $(id).value = ""; });
+    ["ippz","warp","alns","oap","agqc"].forEach(function(id){ $(id).value = ""; });
+    document.querySelector('input[name="argo"][value="none"]').checked = true;
+    document.querySelectorAll("#argoGroup .radio-card").forEach(function(c){ c.classList.toggle("on", c.getAttribute("data-argo") === "none"); });
+    setCollapse($("argoFixed"), false);
+    state.sub = false;
+    $("subToggle").setAttribute("aria-checked", "false");
+    setCollapse($("subBody"), false);
+    state.repOn = false;
+    syncRepUI();
+    setMethod("curl");
+    $("copyLabel").textContent = "复制命令";
+    update();
+    window.scrollTo({top:0, behavior:"smooth"});
+  });
+
+  update();
+})();
+</script>
+</body>
+</html>
