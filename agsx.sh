@@ -1166,8 +1166,8 @@ start_argo() {
   fi
 
   echo ""
-  echo "=========启用Cloudflared-argo内核========="
-  echo "############################################################"
+  echo "◆ 启用 Cloudflared-argo 内核"
+  echo "────────────────────────────────────────"
   install_cloudflared
   port=$(var_val "$target")
   proto_flag="--protocol http2"
@@ -1417,9 +1417,10 @@ tgt=$(state_get ARGO_TARGET)
 domain=$(state_get ARGO_DOMAIN)
 if [ -z "$domain" ]; then return 0; fi
 echo ""
-echo "-------------------------------------------------"
-echo "Argo隧道端口正在使用$(proto_name "$tgt")主协议端口：$(var_val "$tgt")"
-echo "Argo域名：$domain"
+echo "▌Argo 隧道节点"
+echo "▌──────────────────────────────"
+echo "  主协议   $(proto_name "$tgt") · 端口 $(var_val "$tgt")"
+echo "  隧道域名 $domain"
 n=0
 for v in $ARGO_PROTOS; do
 if ! var_set "$v"; then continue; fi
@@ -1427,11 +1428,11 @@ links=$(argo_links_for "$v")
 if [ -z "$links" ]; then continue; fi
 n=$((n+1))
 echo ""
-echo "$n、443端口的$(proto_name "$v")-tls-argo节点（优选IP与443端口可随便换）"
+echo "$n、$(proto_name "$v")-tls-argo节点：443端口（优选IP与443端口随意更换）"
 echo "$links" | sed -n '1p'
 n=$((n+1))
 echo ""
-echo "$n、80端口的$(proto_name "$v")-argo节点（优选IP与80系端口可随便换）"
+echo "$n、$(proto_name "$v")-argo节点：80端口（优选IP与80系端口随意更换）"
 echo "$links" | sed -n '2p'
 done
 }
@@ -1447,11 +1448,11 @@ build_argo_links
 
 # ------------------------------ 状态展示 ------------------------------------
 core_line() { # $1=显示名 $2=服务名 $3=是否启用(1/0) $4=版本号
-if [ "$3" != "1" ]; then echo "$1：未启用"; return; fi
+if [ "$3" != "1" ]; then printf '  %-10s %-12s \033[90m○ 未启用\033[0m\n' "$1" "—"; return; fi
 if svc_running "$2"; then
-echo "$1（版本V$4）：运行中"
+printf '  %-10s %-12s \033[32m● 运行中\033[0m\n' "$1" "V$4"
 else
-echo "$1（版本V$4）：未运行"
+printf '  %-10s %-12s \033[31m● 未运行\033[0m\n' "$1" "V$4"
 fi
 }
 
@@ -1463,7 +1464,8 @@ if [ -x "$BIN_DIR/cloudflared" ]; then av=$("$BIN_DIR/cloudflared" --version 2>/
 if has_proto_of_core xray; then xe=1; fi
 if has_proto_of_core singbox; then se=1; fi
 if var_set argo; then ae=1; fi
-echo "========当前三大内核运行状态========"
+echo "▌三大内核运行状态"
+echo "▌──────────────────────────────"
 core_line "Sing-box" singbox "$se" "$sv"
 core_line "Xray" xray "$xe" "$xv"
 core_line "Argo" argo "$ae" "$av"
@@ -1473,10 +1475,11 @@ show_ip_block() {
 local v4 v6
 v4=$(get_ipv4)
 v6=$(get_ipv6)
-echo "========当前服务器本地IP情况========"
-echo "本地IPv4地址：${v4:-无IPV4}"
-echo "本地IPv6地址：${v6:-无IPV6}"
-echo "服务器地区：$(get_location)"
+echo "▌服务器本地IP情况"
+echo "▌──────────────────────────────"
+echo "  IPv4地址   ${v4:-无IPV4}"
+echo "  IPv6地址   ${v6:-无IPV6}"
+echo "  服务器地区 $(get_location)"
 }
 
 # ------------------------------ list 输出 -----------------------------------
@@ -1492,7 +1495,7 @@ show_status_block
 echo ""
 show_ip_block
 echo ""
-echo "*********************************************************"
+echo "════════════════════════════════════════════════════════"
 echo "AUV一键脚本输出节点配置如下："
 local v any=0
 for v in $PROTO_VARS; do
@@ -1511,27 +1514,37 @@ c_green "订阅地址（聚合订阅，导入客户端后更新订阅即可同�
 sub_url
 fi
 echo ""
-echo "*********************************************************"
+echo "════════════════════════════════════════════════════════"
 }
 
 # ------------------------------ 主流程 --------------------------------------
 do_install() {
 need_root
 detect_env quiet
-echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
-echo "AUV一键脚本 · Sing-box + Xray 双内核"
+echo "════════════════════════════════════════════════"
+printf '\033[33m%s\033[0m\n' ' █████╗ ██╗   ██╗██╗   ██╗'
+printf '\033[33m%s\033[0m\n' '██╔══██╗██║   ██║██║   ██║'
+printf '\033[33m%s\033[0m\n' '███████║██║   ██║██║   ██║'
+printf '\033[33m%s\033[0m\n' '██╔══██║██║   ██║╚██╗ ██╔╝'
+printf '\033[33m%s\033[0m\n' '██║  ██║╚██████╔╝ ╚████╔╝'
+printf '\033[33m%s\033[0m\n' '╚═╝  ╚═╝ ╚═════╝   ╚═══╝'
+echo "一键脚本 · Sing-box + Xray 双内核"
 echo "Github项目：github.com/AUV200/agsx"
 echo "当前版本：$SCRIPT_VERSION"
-echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
+echo "════════════════════════════════════════════════"
 info "执行必要的脚本依赖中，请稍等……"
 install_deps
-echo "VPS系统：${PRETTY_NAME:-${OS_ID:-未知}}"
-echo "CPU架构：$ARCH"
+echo ""
+echo "◆ 本机环境"
+echo "────────────────────────────────────────"
+echo "  系统环境：${PRETTY_NAME:-${OS_ID:-未知}}"
+echo "  CPU 架构：$ARCH"
 if [ -f "$STATE_FILE" ]; then
-echo "agsx脚本已安装，更新配置…………"
+echo "  安装状态：已安装，本次更新配置"
 else
-echo "agsx脚本未安装，开始安装…………"
+echo "  安装状态：未安装，开始安装"
 fi
+echo "────────────────────────────────────────"
 mkdir -p "$AGSX_DIR" "$BIN_DIR" "$CONF_DIR" "$CERT_DIR"
 
 # 至少要选一个协议
@@ -1551,15 +1564,15 @@ fi
 if [ -n "${name:-}" ]; then info "所有节点名称前缀：$name"; fi
 if { var_set hypt || var_set tupt || var_set anpt || var_set nvpt || var_set xupt || var_set xcpt; } && [ -z "${alns:-}" ]; then
 echo ""
-echo "HY2/TUIC/AnyTLS/XHTTP-TLS 将使用自签证书的TLS"
+echo "※ 证书提示：HY2 / TUIC / AnyTLS / XHTTP-TLS 将使用自签证书的 TLS"
 fi
 
 # 按需下载内核（cloudflared 只在启用隧道时才下载，见 start_argo）
 local v
 if has_proto_of_core singbox || [ -n "${warp:-}" ]; then
 echo ""
-echo "=========启用Sing-box内核========="
-echo "############################################################"
+echo "◆ 启用 Sing-box 内核"
+echo "────────────────────────────────────────"
 install_singbox
 echo "UUID密码：$(state_get UUID_ALL)"
 for v in vmpt hypt tupt anpt arpt snpt nvpt sspt sopt; do
@@ -1568,8 +1581,8 @@ done
 fi
 if has_proto_of_core xray; then
 echo ""
-echo "=========启用Xray内核========="
-echo "############################################################"
+echo "◆ 启用 Xray 内核"
+echo "────────────────────────────────────────"
 install_xray
 echo "UUID密码：$(state_get UUID_ALL)"
 if var_set vlpt || var_set xhpt; then echo "Reality域名：${reym:-apple.com}"; fi
