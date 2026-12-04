@@ -129,6 +129,8 @@
   .proto.on .pname{color:var(--accent-d)}
   .proto input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--accent);flex:none;cursor:pointer}
   .proto .pname{font-weight:700;font-size:14.5px;line-height:1.3;min-width:0;flex:0 1 auto}
+  /* 第一行（勾选框+协议名+变量标签+推荐徽章）包成不换行的行容器：列宽不够时只让协议名在连字符处折行，徽章永远留在第一行，不再被挤到下一行 */
+  .proto .phead{display:flex;gap:8px;align-items:center;flex:0 0 100%;min-width:0;flex-wrap:nowrap}
   .proto .vartag,.proto .rec-badge{flex:none}
   /* 端口独占一行整齐对齐：左边缘与协议名对齐（勾选框18px+间距8px=26px），每行宽度统一占满剩余宽度，不再有的同行有的换行 */
   .proto .port{flex:0 0 calc(100% - 26px);width:calc(100% - 26px);min-width:0;max-width:none;height:36px;min-height:36px;font-size:13px;margin-left:26px;background:transparent;border:1px solid var(--line);border-radius:8px;padding:0 10px;cursor:text}
@@ -586,10 +588,12 @@
     var card = document.createElement("div");
     card.className = "proto" + (p.on ? " on" : "");
     card.innerHTML =
+      '<span class="phead">' +
       '<input type="checkbox" data-var="' + p.v + '" ' + (p.on ? "checked" : "") + ' aria-label="启用 ' + p.name + '" />' +
       '<span class="pname">' + p.name + '</span>' +
       '<span class="vartag">' + p.v + '</span>' +
       (p.rec ? '<span class="rec-badge">推荐</span>' : '') +
+      '</span>' +
       '<input class="field port" type="text" inputmode="numeric" data-port="' + p.v + '" placeholder="端口：留空 = 随机，最省心" autocomplete="off" aria-label="' + p.name + ' 端口，留空随机" />';
     host.appendChild(card);
     var cb = card.querySelector("input[type=checkbox]");
